@@ -34,6 +34,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BOT = os.path.dirname(HERE)
 ROOT = os.path.dirname(BOT)
 sys.path.insert(0, BOT)
+import torchdev  # noqa: E402  (bot/torchdev.py: CUDA, else Apple GPU, else CPU)
 from vision.model import AREA, SegNet  # noqa: E402
 
 MH, MW = 160, 80
@@ -49,7 +50,7 @@ class Store:
         self.keep_rgb = keep_rgb
         os.makedirs(out, exist_ok=True)
         self.q = queue.Queue(maxsize=64)
-        self.dev = 'mps' if torch.backends.mps.is_available() else 'cpu'
+        self.dev = torchdev.pick()
         ck = torch.load(seg_path, map_location='cpu')
         self.net = SegNet()
         self.net.load_state_dict(ck['state'])

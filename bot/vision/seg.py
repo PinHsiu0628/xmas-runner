@@ -9,6 +9,7 @@ import os
 
 import numpy as np
 import torch
+import torchdev  # noqa: E402  (bot/torchdev.py: CUDA, else Apple GPU, else CPU)
 
 from .model import SegNet, prep
 
@@ -18,7 +19,7 @@ DEFAULT = os.path.join(HERE, 'seg.pt')
 
 class Seg:
     def __init__(self, path=DEFAULT, device=None):
-        self.dev = device or ('mps' if torch.backends.mps.is_available() else 'cpu')
+        self.dev = device or (torchdev.pick())
         ck = torch.load(path, map_location='cpu')
         self.net = SegNet()
         self.net.load_state_dict(ck['state'])

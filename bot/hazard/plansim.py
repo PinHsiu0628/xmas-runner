@@ -21,6 +21,7 @@ import torch
 HERE = os.path.dirname(os.path.abspath(__file__))
 BOT = os.path.dirname(HERE)
 sys.path.insert(0, BOT)
+import torchdev  # noqa: E402  (bot/torchdev.py: CUDA, else Apple GPU, else CPU)
 import brain as B  # noqa: E402
 from hazard import net as N  # noqa: E402
 from hazard.net import DT, J, K, HazardNet  # noqa: E402
@@ -196,7 +197,7 @@ def main():
             mm['fw'] = mm.get('fw') or fw_of(mm)
             metas[r] = mm
         return metas[r]
-    dev = 'mps' if torch.backends.mps.is_available() else 'cpu'
+    dev = torchdev.pick()
     cks = [torch.load(m, map_location='cpu') for m in a.model]
     offs_m = [tuple(int(o) for o in ck.get('offs', (0, 1, 2, 4))) for ck in cks]
     offs = tuple(sorted(set(o for om in offs_m for o in om)))

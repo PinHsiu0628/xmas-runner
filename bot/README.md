@@ -492,6 +492,23 @@ App 錄影重播（同一套事後真相）：
 **自己玩、只錄影**：雙擊 `只錄影-App版.command`（等同 `play.py --watch --memory memory_app.json`）。AI 只看畫面、全部錄下來，不碰滑鼠、不接手，也不改經驗檔。
 錄好的人類遊玩影片可以拿來做 App 錄影重播和之後的訓練。
 
+第一段人類錄影 `recordings/20261222-154509`（約 7,300 m、4 分半）已經加進 `apptest_cases.json`。`apptest.py` 會把 `--watch` 錄的畫面當成 AI 在開，逐張檢查它想怎麼走。
+
+從這段錄影看到的事：
+- **軌道不會傷人**：有些路段是一條條橫跨路面的細軌道，圓鋸半埋在軌道上。角色直接跑過十幾條軌道，電量都沒有突然掉。
+  看畫面的網路在近處會把一段段軌道也標成障礙物，所以評分的「事後真相」現在會拿掉「整片扁平、貼在橫跨全路面細線上的」部分（`apptest.py` 的 `line_rows` / `drop_lines`；`APPTEST_LINES=0` 可以關掉）。
+  窄的、或從線上凸起來的部分（圓鋸）照樣算障礙物。
+- **電量會一直慢慢掉**（約每秒 1 格），吃電池 +5。AI 自己那三場只跑到 1,000 m 左右，電量一直接近滿格，所以以前看不出來。跑得遠的話，撿電池會變得很重要。
+- **路面速度會跳**：基本速度大約從每秒 14 格慢慢升到 21 格，吃到冰鞋時再快約 1.4 倍。這是遊戲本身的行為，不是讀錯。
+- 有幾次是吃了護盾後直接穿過障礙，那些地方的事後真相會被算成撞到。
+
+用新的事後真相，現在的版本是：AI 自己三場的危險指令 6 / 13 / 4，這段人類錄影 5,807 張畫面裡 323 個（5.6%），最差的是圓鋸軌道那幾段。
+
+**試過但沒採用的**（12/22 下午，程式留在 `backups/brain-20261222-side-lines-rejected.py`）：
+- 讓 AI 自己也把軌道片段從近處防護拿掉：危險指令反而從 346 變成 398（AI 自己三場也都變多），代表它拿掉的不只是軌道。
+- 追蹤左右移動的障礙物（量橫向速度，預測它到腳邊時的位置）：幾乎從沒觸發。圓鋸在看畫面網路的標記裡和軌道黏在一起，配對不出橫向位移，結果和沒有它一模一樣。
+- 結論：圓鋸軌道路段要改善，得先讓看畫面的網路分得出「軌道」和「圓鋸」，也就是要用 App 的畫面重新訓練（之後放在 RTX 3090 上跑）。
+
 ## 它會記得學過的東西
 
 經驗存在 `bot/memory.json`。真的玩（`play.py`）和網頁測試台都讀寫這個檔案，所以在測試台練過的東西，換到 iPhone 上也用得到。
@@ -525,6 +542,55 @@ App 錄影重播（同一套事後真相）：
 ./.venv/bin/python play.py --no-haz         # 不用危險預測網路，改用舊的「找障礙物再判斷」
 ./.venv/bin/python play.py --no-record      # 不錄影（見「錄影和回放」）
 ```
+
+## 在 RTX 3090（或其他 NVIDIA 顯卡）上訓練
+
+訓練程式會自動挑裝置：有 NVIDIA 顯卡就用它（CUDA），沒有就用 Mac 的 GPU，再沒有就用 CPU。要指定的話設 `XR_DEVICE=cuda`、`mps` 或 `cpu`（見 `bot/torchdev.py`）。
+**玩遊戲還是要在 Mac 上**：iPhone 鏡像輸出、抓畫面和控制滑鼠都只能在 Mac 上做。另一台電腦只負責訓練，練好的模型檔再拿回 Mac。
+
+**1. 在 Mac 上把資料打包**（程式碼在 GitHub 上，資料沒有）：
+
+```bash
+cd bot
+.venv/bin/python pack_data.py --list                        # 看會打包什麼、多大（全部約 7.9 GB）
+.venv/bin/python pack_data.py --out /Volumes/隨身碟/xmas-data.tar
+```
+
+只要其中一部分時加 `--only vision`、`--only hazard` 或 `--only recordings`。
+
+**2. 在訓練用的電腦上**（Windows 用 PowerShell；Linux 把 `.venv\Scripts\python` 換成 `.venv/bin/python`）：
+
+```bash
+git clone https://github.com/PinHsiu0628/xmas-runner.git
+cd xmas-runner
+python -m tarfile -e D:\xmas-data.tar .
+cd bot
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements-train.txt
+```
+
+PyTorch 要裝 CUDA 版：到 <https://pytorch.org/get-started/locally/> 選好作業系統、pip、CUDA，複製它給的那行 `pip install torch ...` 指令，把 `pip` 換成 `.venv\Scripts\python -m pip` 再執行。裝好後檢查：
+
+```bash
+.venv\Scripts\python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+```
+
+要印出 `True NVIDIA GeForce RTX 3090` 才算裝好。
+
+**3. 訓練**：指令和在 Mac 上一樣，只是 Python 路徑不同。例如：
+
+```bash
+.venv\Scripts\python vision/train.py --data vision/data/ds1 vision/data/ds2 vision/data/ds3 vision/data/fence1 --out vision/seg_new.pt --epochs 20
+.venv\Scripts\python hazard/train.py --data hazard/data/20261221-a hazard/data/20261221-b hazard/data/20261221-c hazard/data/20261221-d hazard/data/20261222-e1 hazard/data/20261222-e1b hazard/data/20261222-e2 hazard/data/20261222-e3 hazard/data/20261222-e3b hazard/data/20261222-f1 --offs 0,1,2,4,8 --ch 32,48,96,160,256 --hidden 1536 --epochs 4 --lr 7e-4 --init hazard/hazard.pt --out hazard/hazard_new.pt
+```
+
+（危險預測網路這行和現在的 `hazard.pt` 用的設定一樣，接著它繼續練。它的資料存的是看畫面網路的輸出，所以如果換了看畫面的網路，危險預測的資料要重新收集，收集要在有遊戲和瀏覽器的電腦上做。）
+
+一開始會印出用的是 `cuda`。3090 的記憶體比較大，可以試著把 `--batch`（看畫面網路）或 `--bs`（危險預測網路）調大一些。
+
+**4. 把練好的模型拿回 Mac**：放進 `bot/vision/` 或 `bot/hazard/`，先用 `apptest.py`（`SEG_PT=`、`HZ_PT=`）在 App 錄影上和現在的版本比較，比較好才換成 `seg.pt` / `hazard.pt`，換之前先備份舊的。
+
+**還沒解決的**：要讓看畫面的網路分得出 App 裡的「軌道」和「圓鋸」，需要「App 畫面＋正確標記」的訓練資料，現在只有我們自己遊戲的自動標記。這一步還要另外做。
 
 ## 網頁測試台（開發用）
 

@@ -21,6 +21,7 @@ import torch.nn.functional as F
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
+import torchdev  # noqa: E402  (bot/torchdev.py: CUDA, else Apple GPU, else CPU)
 from hazard.net import J, K, MH, MW, OFFS, HazardNet  # noqa: E402
 
 OFFS_RUN = OFFS
@@ -177,7 +178,7 @@ def main():
     ap.add_argument('--ch', default='32,48,64,96,128', help='channels of the five encoder stages')
     ap.add_argument('--hidden', type=int, default=1024)
     a = ap.parse_args()
-    dev = 'mps' if torch.backends.mps.is_available() else 'cpu'
+    dev = torchdev.pick()
     global OFFS_RUN
     OFFS_RUN = tuple(int(o) for o in a.offs.split(','))
     files = list_files(a.data)

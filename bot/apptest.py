@@ -55,6 +55,7 @@ COMMIT = 0.2              # a command decides where he goes for about this long 
 CMD_H = 0.5               # a command is judged over this long after it takes effect
 HOLD_H = 0.8              # staying put is judged over this long
 DT_FINE = 0.025
+LINES = os.environ.get('APPTEST_LINES', '1') == '1'   # 0: the truth keeps lines across the road as obstacles (as before)
 
 
 def find_ffmpeg():
@@ -162,7 +163,9 @@ def collect(folder, B):
                        hw=float(b.road.hw(yf)), rb=int(b.rb), rate=float(b.rate), rate_ok=int(b.rate_ok),
                        u=float(b.road.u_at(b.santa.x, yf)), lat=float(b.lat), gain=float(b.gain),
                        ob=(np.clip(S[..., 1], 0, 1) * 255).astype(np.uint8),
-                       pl=(np.clip(S[..., 3], 0, 1) * 255).astype(np.uint8), gvalid=b.gvalid.copy())
+                       pl=(np.clip(S[..., 3], 0, 1) * 255).astype(np.uint8), gvalid=b.gvalid.copy(),
+                       line=(line_rows(b.dbg_G, b.gvalid, B.COL_U) if getattr(b, 'dbg_G', None) is not None
+                             and b.dbg_G.shape[:2] == b.gvalid.shape else None))
             if b.state == B.PLAY and b.trace and b.trace[-1][0] == t and 'c_now' in grab:
                 tr = b.trace[-1]
                 row['tu'] = float(tr[2])
@@ -195,6 +198,7 @@ def collect_cached(folder, brain_path, env):
     h = hashlib.md5()
     h.update(open(brain_path, 'rb').read())
     h.update(json.dumps(env, sort_keys=True).encode())
+    h.update(b'rows-v2-lines')      # what a row holds changed: rows from before are not reused
     for p in (os.environ.get('SEG_PT') or os.path.join(HERE, 'vision', 'seg.pt'), os.environ.get('HZ_PT') or os.path.join(HERE, 'hazard', 'hazard.pt')):
         st = os.stat(p)
         h.update(f'{p}{st.st_size}{st.st_mtime}'.encode())
@@ -215,7 +219,71 @@ def obstacle_mask(r):
     nb[:-1] |= m[1:]
     nb[:, 1:] |= m[:, :-1]
     nb[:, :-1] |= m[:, 1:]
-    return m & nb
+    m = m & nb
+    # a thin line across the whole road (a rail) is run over: he can only move sideways, so it
+    # can't be a wall (checked on a person's game: running over the rails cost no battery)
+    if LINES and r.get('line') is not None:
+        m = drop_lines(m, np.asarray(r['line'], bool))
+    return m
+
+
+def line_rows(G, gvalid, col_u, c=14.0, frac=0.6):
+    """Rows of the road grid with a thin line across most of the road (a rail): a row much
+    brighter or darker than the rows a few above and below it, over most of the width."""
+    L = G @ np.array([0.299, 0.587, 0.114], np.float32)
+    R = L.shape[0]
+    k = 4
+    pad = np.pad(L, ((k, k), (0, 0)), mode='edge')
+    bg = np.median(np.stack([pad[k + d:k + d + R] for d in (-4, -3, 3, 4)]), 0)
+    dif = L - bg
+    cols = np.abs(col_u) < 0.9
+    ok = gvalid[:, cols]
+    up = ((dif[:, cols] > c) & ok).sum(1)
+    dn = ((dif[:, cols] < -c) & ok).sum(1)
+    need = frac * cols.sum()
+    return (ok.sum(1) >= 0.8 * cols.sum()) & ((up >= need) | (dn >= need))
+
+
+def drop_lines(m, lr, min_w=15):
+    """m without wide flat pieces of a line across the road: on line rows (grown by a row
+    either way), a piece at least min_w columns wide that stays inside the line's band. A
+    narrower piece, or one that sticks up beyond the band (a saw on a rail), is kept."""
+    band = lr.copy()
+    band[1:] |= lr[:-1]
+    band[:-1] |= lr[1:]
+    if not band.any():
+        return m
+    out = m.copy()
+    H, W = m.shape
+    pad = np.zeros((H, W + 2), np.int8)
+    pad[:, 1:-1] = m
+    d = np.diff(pad, axis=1)
+    rs, cs = np.nonzero(d == 1)
+    _, ce = np.nonzero(d == -1)
+    n = len(rs)
+    parent = list(range(n))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+    for i in range(n):
+        for j in range(i + 1, n):
+            if rs[j] > rs[i] + 1:
+                break
+            if rs[j] == rs[i] + 1 and cs[j] <= ce[i] and cs[i] <= ce[j]:
+                parent[find(j)] = find(i)
+    groups = {}
+    for i in range(n):
+        groups.setdefault(find(i), []).append(i)
+    for idx in groups.values():
+        rr = rs[idx]
+        if not band[rr].all() or int(ce[idx].max() - cs[idx].min()) < min_w:
+            continue
+        for i in idx:
+            out[rs[i], cs[i]:ce[i]] = False
+    return out
 
 
 def truth_events(d, near=45):

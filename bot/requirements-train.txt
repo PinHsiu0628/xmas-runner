@@ -1,0 +1,3 @@
+# 訓練用電腦（例如 RTX 3090 那台）要裝的套件。PyTorch 請照 bot/README.md「在 RTX 3090 上訓練」的指令裝 CUDA 版
+numpy
+pillow

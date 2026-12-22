@@ -21,6 +21,7 @@ import torch.nn.functional as F
 from PIL import Image, ImageFilter
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import torchdev  # noqa: E402  (bot/torchdev.py: CUDA, else Apple GPU, else CPU)
 from vision.model import SegNet, CLASSES  # noqa: E402
 
 CROP = 192
@@ -142,7 +143,7 @@ def main():
     random.Random(2).shuffle(val); random.Random(3).shuffle(test)
     print(f'{len(train)} training pictures ({len(looks) - len(hold)} looks), {len(val)} held-out pictures '
           f'({len(hold)} looks), {len(test)} test pictures', flush=True)
-    dev = 'mps' if torch.backends.mps.is_available() else 'cpu'
+    dev = torchdev.pick()
     net = SegNet().to(dev)
     if a.init:
         net.load_state_dict(torch.load(a.init, map_location=dev)['state'])

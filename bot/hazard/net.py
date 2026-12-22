@@ -20,6 +20,7 @@ from collections import deque
 
 import numpy as np
 import torch
+import torchdev  # noqa: E402  (bot/torchdev.py: CUDA, else Apple GPU, else CPU)
 import torch.nn as nn
 import torch.nn.functional as F
 
@@ -67,7 +68,7 @@ def shrink(P):
 
 class Hazard:
     def __init__(self, path=DEFAULT, device=None):
-        self.dev = device or ('mps' if torch.backends.mps.is_available() else 'cpu')
+        self.dev = device or (torchdev.pick())
         ck = torch.load(path, map_location='cpu')
         self.offs = tuple(int(o) for o in ck.get('offs', OFFS))
         self.net = HazardNet(n_frames=len(self.offs), ch=tuple(ck.get('ch', (32, 48, 64, 96, 128))),
