@@ -1,0 +1,35 @@
+# ---- 系統和編輯器
+.DS_Store
+.idea/
+__pycache__/
+*.pyc
+
+# ---- Python 虛擬環境（每台電腦自己裝）
+/bot/.venv/
+
+# ---- 執行時產生的東西
+/bot/play.log
+/bot/train.log
+/bot/.apptest_cache/
+/bot/apptest_out/
+/bot/stats*.json
+
+# ---- 經驗檔（每台電腦、每款遊戲學到的東西和滑鼠校正，不共用）
+/bot/memory*.json
+
+# ---- 錄影（大、而且是個人遊玩畫面）
+/bot/recordings/
+
+# ---- 訓練資料（約 7.4 GB）
+/bot/vision/data/
+/bot/hazard/data/
+/bot/hazard/test/
+
+# ---- 模型：只上傳現在在用的兩個（seg.pt 1.8 MB、hazard.pt 58 MB）
+#      舊版本和備份不上傳。hazard.pt 超過 50 MB，GitHub 會警告但收得下（上限 100 MB）
+*.pt
+!/bot/vision/seg.pt
+!/bot/hazard/hazard.pt
+/bot/backups/
+
+# ---- 原版 App 的截圖和素材（repo 是私人的，所以有放上去；改成公開前要排除 /source/）

@@ -1,0 +1,491 @@
+"""Test bench: serves the game with a capture harness and runs the AI on the frames it sends.
+
+The harness gives the AI only pixels (the 3-D view plus the HUD, banners and hit flash, as a
+screen capture would show them) and turns the AI's mouse actions into pointer events. Game
+state is read separately and only to report how the AI did.
+
+    bot/.venv/bin/python bot/testbench.py [--port 8766]
+    then open  http://127.0.0.1:8766/?bot=1        (add &lag=150 to fake extra input delay)
+"""
+import argparse
+import json
+import os
+import sys
+import time
+from http.server import HTTPServer, SimpleHTTPRequestHandler
+from urllib.parse import urlparse, parse_qs
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SAMPLES, SAMPLE_TAG = None, 's'
+SEG = None                                         # picture-labelling network, with --nn
+HAZ = None                                         # hazard network (needs SEG), unless --no-haz
+MEM = os.path.join(HERE, 'memory.json')          # shared with play.py: practice here counts there
+REC = None                                         # recording of the session, with --record
+# BENCH_PAD=top,bottom (pixels): a test of games seen through a browser or a phone's own bars. The
+# AI then gets the game with still bars above and below it (the lower one faintly showing the
+# game's colour through it, like a see-through toolbar), and its mouse is moved back onto the game
+PAD = tuple(int(v) for v in os.environ.get('BENCH_PAD', '0,0').split(','))
+# BENCH_GAIN=1.5: a test of a game whose player moves 1.5 times as far for the same drag (another
+# game, same window size): every sideways drag is stretched by this much before the game gets it
+GAIN = float(os.environ.get('BENCH_GAIN', '1'))
+GX0 = [None]                                       # where the last press went down
+
+
+def stretch(acts):
+    out = []
+    for a in acts:
+        if a.get('type') == 'down' and 'x' in a:
+            GX0[0] = a['x']
+        elif 'x' in a and GX0[0] is not None:
+            a = dict(a, x=GX0[0] + GAIN * (a['x'] - GX0[0]))
+        out.append(a)
+    return out
+
+
+def pad_frame(frame):
+    top, bot = PAD
+    h, w = frame.shape[:2]
+    out = np.empty((top + h + bot, w, 4), np.uint8)
+    out[:top] = (248, 248, 248, 255)
+    out[top:top + h] = frame
+    if top >= 30:
+        out[top // 2 - 6:top // 2 + 6, 24:64] = (20, 20, 20, 255)          # a clock
+        out[top // 2 - 5:top // 2 + 5, w - 60:w - 24] = (20, 20, 20, 255)  # a battery
+    if bot:
+        see = frame[-40:, :, :3].reshape(-1, 3).mean(0)
+        out[top + h:] = np.append(0.94 * np.array([236.0, 236, 238]) + 0.06 * see, 255).astype(np.uint8)
+        b0 = top + h
+        if bot >= 60:
+            out[b0 + 14:b0 + 56, 16:w - 16] = (214, 214, 218, 255)            # the address field
+            out[b0 + 30:b0 + 40, w // 2 - 70:w // 2 + 70] = (60, 60, 60, 255)  # its text
+        if bot >= 120:
+            for k in range(5):                                              # the buttons
+                cx = int((k + 0.5) * w / 5)
+                out[b0 + 80:b0 + 104, cx - 12:cx + 12] = (0, 122, 255, 255)
+    return out
+OLD_MEM = os.path.join(HERE, 'memory-testbench.json')
+sys.path.insert(0, HERE)
+from brain import Brain  # noqa: E402
+
+
+def log(msg):
+    print(time.strftime('%H:%M:%S'), msg, flush=True)
+    if REC is not None and BENCH is not None and BENCH.brain.t_prev is not None:
+        REC.log(BENCH.brain.t_prev, msg)
+
+
+class Bench:
+    def __init__(self, fresh=False):
+        mem = None
+        src = MEM if os.path.exists(MEM) else OLD_MEM
+        if not fresh and os.path.exists(src):
+            try:
+                mem = json.load(open(src))
+            except (OSError, ValueError):
+                mem = None
+        self.brain = Brain(memory=mem, log=log, seg=SEG, haz=HAZ)
+        self.runs = []
+        self.cur = None
+        self.ms = []
+        self.frames = 0
+        self.last = np.zeros((1, 1, 4), np.uint8)
+        self.hits = []
+        self.upairs = []           # (true x in the game, AI's u) for checking the AI's aim
+        self.xpairs = []           # (true picture x of Santa, AI's, his speed m/s, road half width px, true x m)
+        self.hz_cnt = {}           # hazard network vs the true answer while playing: band -> tp, fp, fn
+        self.rec_left = 0
+        self.rec = []
+        self.rec_imgs = {}
+        self.t_start = time.time()
+
+    def save(self):
+        try:
+            tmp = MEM + '.tmp'
+            json.dump(self.brain.export(), open(tmp, 'w'))
+            os.replace(tmp, MEM)
+        except OSError:
+            pass
+
+    def telemetry(self, d):
+        st = d.get('st')
+        if st == 'playing':
+            if self.cur is None:
+                self.cur = {'start': time.time(), 'dist': 0, 'hits': 0, 'cans': 0}
+            self.cur.update(dist=d.get('dist', 0), hits=d.get('hits', 0), cans=d.get('cans', 0),
+                            energy=d.get('en'), gifts=d.get('gifts', 0))
+        elif st in ('over', 'dying') and self.cur is not None:
+            self.cur.update(dist=d.get('dist', self.cur['dist']), hits=d.get('hits', self.cur['hits']),
+                            reason=d.get('reason', ''), secs=round(time.time() - self.cur['start'], 1))
+            self.runs.append(self.cur)
+            r = self.cur
+            log(f"第 {len(self.runs)} 局結束：{r['dist']:.0f} 公尺，被撞 {r['hits']} 次，吃電池 {r.get('cans', 0)}，"
+                f"原因 {r.get('reason', '')}，記憶 {len(self.brain.mem.L)} 筆")
+            self.cur = None
+            self.save()
+
+    def hit(self, h):
+        """Explain a hit from the AI's recent decisions: seen too late, judged harmless, planned
+        through it, or steered too slowly."""
+        th = h['now']
+        u0, u1 = (h['x'] - h['hw']) / h['rw'], (h['x'] + h['hw']) / h['rw']
+        tr_ = [e for e in self.brain.trace if th - 2.0 <= e[0] <= th]
+        if not tr_:
+            log(f"撞到 {h['kind']}（u {u0:+.2f}…{u1:+.2f}）：AI 沒在駕駛")
+            return
+        first = None
+        pb = None
+        for e_ in tr_:
+            t, su, tu, rate, tl, path = e_[:6]
+            ttc = th - t
+            for (tid, r0, r1, a, b, pbad, conf, kind) in tl:
+                if not conf or b < u0 - 0.05 or a > u1 + 0.05:
+                    continue
+                if abs(r0 / max(rate, 1) - ttc) < 0.2 + 0.1 * ttc:
+                    if first is None:
+                        first = ttc
+                    pb = pbad
+        def at(dt):
+            e = min(tr_, key=lambda e: abs(e[0] - (th - dt)))
+            return e
+        e5, e2, e0 = at(0.5), at(0.25), at(0.0)
+        santa = (h['px'] / h['rw'])
+        hzs = []
+        if len(self.upairs) > 50:
+            # what the hazard network said about that spot, 0.5 s and 0.25 s before (AI u from metres
+            # by the running fit of true position against the AI's own reading)
+            P_ = np.array(self.upairs[-600:])
+            ka, kb = np.polyfit(P_[:, 0], P_[:, 1], 1)
+            ua, ub = ka * (h['x'] - h['hw'] - 0.5) + kb, ka * (h['x'] + h['hw'] + 0.5) + kb
+            for e_ in (e5, e2):
+                if len(e_) > 6 and e_[6] is not None:
+                    g, lat_ = e_[6].astype(np.float32), e_[7]
+                    k = int(round((th - e_[0] - lat_) / 0.1))
+                    ca = int(np.clip((min(ua, ub) + 1.25) / (2.5 / 120), 0, 119))
+                    cb = int(np.clip((max(ua, ub) + 1.25) / (2.5 / 120), 0, 119))
+                    hzs.append(float(g[max(0, k - 1):min(g.shape[0], k + 2), ca:cb + 1].max()) if 0 <= k < g.shape[0] else -1.0)
+        msg = (f"撞到 {h['kind']}（u {u0:+.2f}…{u1:+.2f}）角色 u {santa:+.2f}（AI 以為 {e0[1]:+.2f}）；"
+               + (f"網路預測那裡危險：撞前0.5s {hzs[0]:.2f}" + (f"、0.25s {hzs[1]:.2f}" if len(hzs) > 1 else "") if hzs
+                  else (f"撞前 {first:.2f}s 確認，危險度 {pb:.2f}" if first is not None else "沒有確認到"))
+               + f"；目標 u：撞前0.5s {e5[2]:+.2f}、0.25s {e2[2]:+.2f}；flow {e0[3]:.1f}")
+        log(msg)
+        # what the planner had in front of him a quarter second before: every confirmed box
+        # near his depth, and the path it chose
+        boxes = [(round(a, 2), round(b, 2), round(r0, 1), round(r1, 1), round(p_, 2), k_)
+                 for (tid, r0, r1, a, b, p_, conf, k_) in e2[4] if conf and r1 > -3 and r0 < 10]
+        log(f"    撞前0.25s 的框：{boxes}；路線 {[round(c, 2) for c in e2[5][:12:2]]}")
+        self.hits.append(dict(h, first=first, pbad=pb, boxes=boxes))
+
+    def record(self, t, q, truth, frame):
+        """One frame of a recording: the truth from the game next to what the AI made of it."""
+        b = self.brain
+        self.rec_left -= 1
+        ent = {'t': t, 'px': float(q.get('px', ['nan'])[0]), 'state': b.state, 'rate': b.rate,
+               'truth': json.loads(truth) if truth else None}
+        if b.road.valid and b.santa.ok:
+            ent['santa_u'] = float(b.road.u_at(b.santa.x, b.santa.yfeet))
+            ent['santa_wu'] = float(b.santa_wu)
+            tl = []
+            for tr in b.tracks:
+                e = tr.extents(t)
+                tl.append([tr.id, tr.ref + e[0], tr.ref + e[1], float(-1.25 + (e[2] - 0.5) * (2.5 / 120)),
+                           float(-1.25 + (e[3] + 0.5) * (2.5 / 120)), tr.pbad, int(tr.conf), tr.kind,
+                           round(float(tr.born), 1), int(tr.hits), int(tr.missed), int(bool(tr.static)),
+                           [[round(a_ - t, 3), round(float(b_), 1)] for a_, b_ in tr.r0s[-8:]],
+                           None if tr.q is None else [round(float(v), 2) for v in tr.q]])
+            ent['tracks'] = tl
+            ent['path'] = [[int(r), float(-1.25 + c * (2.5 / 120))] for r, c in (b.path or [])[:40]]
+            ent['geo'] = {'p': [float(v) for v in b.road.p], 'yh': float(b.road.yh), 'qc': float(b.qc),
+                          'dq': float(b.dq), 'yfeet': float(b.santa.yfeet), 'sx': float(b.santa.x),
+                          'sw': float(b.santa.w), 'H': float(b.santa.H)}
+        fg = getattr(b, 'dbg_fg', None)
+        if fg is not None and fg.ndim == 2:
+            ent['fg'] = [len(self.rec), int(fg.shape[0]), int(fg.shape[1]), int(b.rb)]
+            self.rec_imgs['f%d' % len(self.rec)] = np.packbits(fg)
+        if len(self.rec) % 15 == 0:
+            ent['img'] = len(self.rec)
+            self.rec_imgs[len(self.rec)] = frame[..., :3].copy()
+        self.rec.append(ent)
+
+    def hz_check(self, t, hx):
+        """The hazard network's answer for this frame against the true one (on the road only)."""
+        hp = getattr(self.brain, 'hz_pred', None)
+        if hp is None or abs(hp[2] - t) > 1e-6:
+            return
+        try:
+            raw = np.frombuffer(bytes.fromhex(hx), np.uint8)
+        except ValueError:
+            return
+        nb = 20 * 64 // 8
+        Ht = np.unpackbits(raw[:nb], bitorder='little').reshape(20, 64).astype(bool)
+        ja, jb = int(raw[nb]), int(raw[nb + 1])
+        if jb <= ja:
+            return
+        P = hp[0][:, ja:jb + 1] > 0.5
+        T = Ht[:, ja:jb + 1]
+        for name, k0, k1 in (('0.1-0.5s', 0, 5), ('0.6-1.0s', 5, 10), ('1.1-2.0s', 10, 20)):
+            c = self.hz_cnt.setdefault(name, np.zeros(3))
+            p, tt = P[k0:k1], T[k0:k1]
+            c += (np.sum(p & tt), np.sum(p & ~tt), np.sum(~p & tt))
+
+    def stats(self):
+        ms = self.ms[-300:]
+        fit = None
+        if len(self.upairs) > 50:
+            P = np.array(self.upairs)
+            a, b0 = np.polyfit(P[:, 0], P[:, 1], 1)
+            res = P[:, 1] - (a * P[:, 0] + b0)
+            fit = {'u_per_m': round(float(a), 3), 'offset': round(float(b0), 3), 'res_std_u': round(float(res.std()), 3),
+                   'res_p95_u': round(float(np.percentile(np.abs(res), 95)), 3), 'n': len(P)}
+        xs = None
+        if len(self.xpairs) > 50:
+            X = np.array(self.xpairs)
+            err = (X[:, 1] - X[:, 0]) / X[:, 3]                 # AI minus truth, in AI u
+            sgn = np.sign(X[:, 4])                               # outwards positive
+            v = X[:, 2]
+            k = float(np.polyfit(v, err, 1)[0]) if v.std() > 0.1 else 0.0
+            xs = {'mean_u': round(float(err.mean()), 4), 'outward_mean_u': round(float((err * sgn).mean()), 4),
+                  'std_u': round(float(err.std()), 4), 'per_mps_u': round(k, 4),
+                  'p95_u': round(float(np.percentile(np.abs(err), 95)), 4), 'n': len(X)}
+        hzq = {}
+        for name, (tp, fp, fn) in self.hz_cnt.items():
+            hzq['iou_' + name] = round(float(tp / max(1, tp + fp + fn)), 3)
+            hzq['rec_' + name] = round(float(tp / max(1, tp + fn)), 3)
+        return {'runs': self.runs, 'current': self.cur, 'frames': self.frames, 'aim': fit, 'xaim': xs, 'hz_live': hzq,
+                'ms_avg': round(float(np.mean(ms)), 2) if ms else None,
+                'ms_p95': round(float(np.percentile(ms, 95)), 2) if ms else None,
+                'hz_used': getattr(self.brain, 'hz_used', 0), 'hz_missed': getattr(self.brain, 'hz_missed', 0),
+                'memory': len(self.brain.mem.L),
+                'labels': self.brain.mem.counts(), 'setups': self.brain.setups,
+                'learn_log': self.brain.learn_log[-60:]}
+
+
+BENCH = None
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *a, **k):
+        super().__init__(*a, directory=ROOT, **k)
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def end_headers(self):
+        self.send_header('Cache-Control', 'no-store')
+        super().end_headers()
+
+    def _json(self, obj, code=200):
+        body = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        if u.path in ('/', '/index.html') and 'bot' in parse_qs(u.query):
+            html = open(os.path.join(ROOT, 'index.html'), encoding='utf-8').read()
+            v = int(os.path.getmtime(os.path.join(HERE, 'harness.js')))
+            html = html.replace('</body>', f'<script type="module" src="/bot/harness.js?v={v}"></script>\n</body>')
+            body = html.encode('utf-8')
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if u.path == '/bot/stats':
+            return self._json(BENCH.stats())
+        if u.path == '/bot/rec':
+            BENCH.rec = []
+            BENCH.rec_imgs = {}
+            BENCH.rec_left = int(parse_qs(u.query).get('n', ['900'])[0])
+            return self._json({'ok': True})
+        if u.path == '/bot/rec_save':
+            out = parse_qs(u.query).get('path', [os.path.join(HERE, 'rec.json')])[0]
+            json.dump(BENCH.rec, open(out, 'w'))
+            np.savez_compressed(out.replace('.json', '_img.npz'), **{f'i{k}': v for k, v in BENCH.rec_imgs.items()})
+            return self._json({'ok': True, 'frames': len(BENCH.rec), 'left': BENCH.rec_left})
+        if u.path == '/bot/snaps':
+            out = parse_qs(u.query).get('path', [os.path.join(HERE, 'snaps.npz')])[0]
+            sn = BENCH.brain.snaps
+            np.savez_compressed(out, **{f'A{i}': x['A'] for i, x in enumerate(sn)},
+                                meta=json.dumps([{k: v for k, v in x.items() if k != 'A'} for x in sn]))
+            return self._json({'ok': True, 'n': len(sn)})
+        if u.path == '/bot/dump':
+            # what the AI saw last, for offline inspection
+            b = BENCH.brain
+            out = parse_qs(u.query).get('path', [os.path.join(HERE, 'dump.npz')])[0]
+            tracks = []
+            for tr in b.tracks:
+                if tr.conf:
+                    dmin, dmax, cmin, cmax = tr.extents(b.t_prev)
+                    tracks.append([tr.ref + dmin, tr.ref + dmax, cmin, cmax, tr.pbad, 1 if tr.kind == 'line' else 0]
+                                  + list(getattr(tr, 'why', (0, 0, 0, 0, 0, 0))))
+            np.savez_compressed(out, frame=BENCH.last, G=getattr(b, 'dbg_G', np.zeros(1)),
+                                fg=getattr(b, 'dbg_fg', np.zeros(1)), gvalid=getattr(b, 'gvalid', np.zeros(1)),
+                                rb=b.rb if hasattr(b, 'rb') else 0, tracks=np.array(tracks, np.float32).reshape(-1, 12),
+                                path=np.array(b.path or [], np.float32).reshape(-1, 2),
+                                cost=getattr(b, 'dbg_cost', np.zeros((1, 1))),
+                                reach=np.array(b.soft + b.hard), lat=b.lat, rate=b.rate,
+                                mark=getattr(b, 'mark', np.zeros(1)))
+            return self._json({'ok': True, 'path': out})
+        return super().do_GET()
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        n = int(self.headers.get('Content-Length') or 0)
+        body = self.rfile.read(n) if n else b''
+        if u.path == '/bot/frame':
+            q = parse_qs(u.query)
+            w, h, t = int(q['w'][0]), int(q['h'][0]), float(q['t'][0])
+            if len(body) != w * h * 4:
+                return self._json({'error': 'size'}, 400)
+            frame = np.frombuffer(body, np.uint8).reshape(h, w, 4)
+            if PAD != (0, 0):
+                frame = pad_frame(frame)
+            BENCH.last = frame
+            t0 = time.perf_counter()
+            acts, info = BENCH.brain.step(frame, t)
+            if PAD != (0, 0):
+                acts = [dict(a, y=min(h - 1.0, max(0.0, a['y'] - PAD[0]))) if 'y' in a else a for a in acts]
+            if GAIN != 1.0:
+                acts = stretch(acts)
+            if REC is not None:
+                snap = BENCH.brain.snapshot(info)
+                snap['acts'] = acts
+                cur = BENCH.cur
+                if cur and cur.get('energy') is not None:
+                    # the real battery (our test game only: 50 = full), to check the AI's reading
+                    snap['game_en'] = round(float(cur['energy']) / 50.0, 3)
+                REC.frame(frame[..., :3], t, snap)
+            if BENCH.rec_left > 0:
+                BENCH.record(t, q, self.headers.get('X-Truth'), frame)
+            hx = self.headers.get('X-Hz')
+            if hx and BENCH.brain.state == 'play':
+                BENCH.hz_check(t, hx)
+            if 'px' in q and BENCH.brain.state == 'play' and BENCH.brain.sx_hist and BENCH.brain.sx_hist[-1][0] == t:
+                b = BENCH.brain
+                BENCH.upairs.append((float(q['px'][0]), float(b.road.u_at(b.santa.x, b.santa.yfeet))))
+                BENCH.upairs = BENCH.upairs[-3000:]
+                if 'sx' in q and b.size is not None:
+                    # picture x: where the AI thinks Santa is vs where his body centre is drawn,
+                    # in road half widths (as the AI reads them), with his sideways speed
+                    f = b.size[2]
+                    hw = max(1.0, b.road.hw(b.santa.yfeet))
+                    BENCH.xpairs.append((float(q['sx'][0]) / f, float(b.santa.x), float(q.get('vx', ['0'])[0]), hw,
+                                         float(q['px'][0])))
+                    BENCH.xpairs = BENCH.xpairs[-6000:]
+            BENCH.ms.append((time.perf_counter() - t0) * 1000)
+            BENCH.frames += 1
+            dbg = BENCH.brain.debug() if q.get('dbg', ['1'])[0] == '1' else {}
+            return self._json({'a': acts, 'd': dbg, 'i': {k: v for k, v in info.items() if isinstance(v, (int, float, str, type(None)))}})
+        if u.path == '/bot/telemetry':
+            try:
+                BENCH.telemetry(json.loads(body or b'{}'))
+            except ValueError:
+                pass
+            return self._json({'ok': True})
+        if u.path == '/bot/hit':
+            try:
+                BENCH.hit(json.loads(body or b'{}'))
+            except (ValueError, KeyError) as e:
+                log(f'hit report error {e!r}')
+            return self._json({'ok': True})
+        if u.path == '/bot/sample':
+            # a labelled picture from data mode (?data=1): RGBA frame, then one class byte per pixel
+            q = parse_qs(u.query)
+            w, h = int(q['w'][0]), int(q['h'][0])
+            if not SAMPLES or len(body) != w * h * 5:
+                return self._json({'error': 'size or no --samples'}, 400)
+            from PIL import Image
+            rgb = np.frombuffer(body[:w * h * 4], np.uint8).reshape(h, w, 4)[..., :3]
+            lab = np.frombuffer(body[w * h * 4:], np.uint8).reshape(h, w)
+            BENCH.nsample = getattr(BENCH, 'nsample', 0) + 1
+            name = f'{SAMPLE_TAG}_{BENCH.nsample:06d}'
+            Image.fromarray(rgb).save(os.path.join(SAMPLES, name + '.png'), compress_level=3)
+            Image.fromarray(lab).save(os.path.join(SAMPLES, name + '_l.png'), compress_level=3)
+            with open(os.path.join(SAMPLES, 'index.jsonl'), 'a') as f:
+                f.write(json.dumps({'n': name, 'w': w, 'h': h, 'skin': q.get('skin', [''])[0], 'st': q.get('st', [''])[0],
+                                    'sh': q.get('sh', ['0'])[0], 'obs': int((lab == 1).sum()), 'pick': int((lab == 2).sum()),
+                                    'pl': int((lab == 3).sum())}) + '\n')
+            return self._json({'ok': True, 'n': BENCH.nsample})
+        if u.path == '/bot/reset':
+            BENCH.save()
+            BENCH.brain = Brain(memory=BENCH.brain.export(), log=log, seg=SEG, haz=HAZ)
+            return self._json({'ok': True})
+        self.send_error(404)
+
+
+def main():
+    global BENCH
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--port', type=int, default=8766)
+    ap.add_argument('--fresh', action='store_true', help='start without the saved memory')
+    ap.add_argument('--memory', default=None, help='memory file to read and write (default bot/memory.json)')
+    ap.add_argument('--samples', default=None, help='folder for labelled pictures from data mode (?data=1)')
+    ap.add_argument('--nn', default=None, help='network file (default bot/vision/seg.pt, used when it exists)')
+    ap.add_argument('--no-nn', action='store_true', help='see with the hand-written rules only')
+    ap.add_argument('--haz', default=None, help='hazard network file (default bot/hazard/hazard.pt, used when it exists)')
+    ap.add_argument('--no-haz', action='store_true', help='plan from the tracked boxes, not the hazard network')
+    ap.add_argument('--record', default=None, help='folder to record the session in (video + what the AI made '
+                                                   'of each picture, as play.py does; see bot/replay.py)')
+    a = ap.parse_args()
+    if not a.no_nn:
+        global SEG
+        try:
+            from vision.seg import Seg, DEFAULT
+            path = a.nn or DEFAULT
+            if os.path.exists(path):
+                SEG = Seg(path)
+                log(f'用神經網路看畫面：{SEG.path}（{SEG.dev}）')
+        except ImportError:
+            log('沒有安裝 PyTorch，改用手寫規則看畫面')
+    if SEG is not None and not a.no_haz:
+        global HAZ
+        from hazard.net import Hazard, DEFAULT as HZ_DEFAULT
+        hp = a.haz or HZ_DEFAULT
+        if os.path.exists(hp):
+            HAZ = Hazard(hp)
+            log(f'用危險預測網路規劃路線：{hp}')
+    if a.samples:
+        global SAMPLES, SAMPLE_TAG
+        SAMPLES = os.path.abspath(a.samples)
+        os.makedirs(SAMPLES, exist_ok=True)
+        SAMPLE_TAG = f'p{a.port}_{int(time.time()) % 100000}'
+    if a.memory:
+        global MEM
+        MEM = os.path.abspath(a.memory)
+    BENCH = Bench(fresh=a.fresh)
+    if a.record:
+        global REC
+        from recorder import Recorder
+        REC = Recorder(os.path.abspath(a.record), log=log, info={'testbench': a.port})
+        log(f'錄影存在 {REC.folder}')
+    # stopped from outside (kill, closing the window): save what was learnt first
+    import signal
+    def _stop(*_):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGHUP, _stop)
+    # a page asks for its dozen files all at once: with the default queue of 5 waiting connections
+    # macOS turns the rest away, and the page never starts (headless.py then reloads it)
+    HTTPServer.request_queue_size = 128
+    srv = HTTPServer(('127.0.0.1', a.port), Handler)
+    log(f'測試台已啟動：http://127.0.0.1:{a.port}/?bot=1')
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        BENCH.save()
+        if REC is not None:
+            REC.close()
+            log(f'錄影存好了：{REC.folder}（{REC.size_mb():.0f} MB）')
+
+
+if __name__ == '__main__':
+    main()

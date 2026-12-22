@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>聖誕快跑 Xmas Runner</title>
+<meta name="claude:search" content="A 3D Christmas endless runner played in the browser. Steer Santa left and right down a foggy snowy road, collect energy cans, dodge barricades, ice spikes, saw blades and flamethrowers, and grab magnet, shield and skate-rush power-ups to reach distance goals for gifts. Similar to lane runner games like an endless road dash.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="stage"></div>
+<canvas id="fx"></canvas>
+<div id="flash"></div>
+
+<div id="hud" class="hidden">
+  <div id="topbar">
+    <div id="energy">
+      <div class="can"><b>⚡</b></div>
+      <div class="bar"><i></i><span>50/50</span></div>
+    </div>
+    <div id="meters"><small>公尺</small><strong>0</strong></div>
+  </div>
+  <div id="goal">
+    <svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="44"/><circle class="fg" cx="50" cy="50" r="44"/></svg>
+    <div class="gift">🎁</div>
+    <div class="count">×0</div>
+    <div class="label">目標<br><b>500m</b></div>
+  </div>
+  <div id="powers"></div>
+  <div id="gauge">
+    <div class="tube"><i></i></div>
+    <div id="skateBtn" title="冰鞋集滿 6 雙自動加速">⛸️</div>
+  </div>
+  <button id="pauseBtn" class="round" title="暫停 (P)">❚❚</button>
+  <button id="muteBtn" class="round" title="靜音 (M)">🔊</button>
+</div>
+
+<div id="banner"></div>
+<div id="bigText"></div>
+
+<div id="menu" class="overlay">
+  <div class="card">
+    <h1>聖誕快跑<small>XMAS RUNNER</small></h1>
+    <p class="lead">幫聖誕老人衝過冰雪大道！收集電池、閃過路障，一路抵達目標拿禮物。</p>
+    <ul class="keys">
+      <li><kbd>←</kbd><kbd>→</kbd> 或 <kbd>A</kbd><kbd>D</kbd><span>左右移動</span></li>
+      <li><kbd>滑鼠左鍵</kbd><span>按住左右拖曳，人物跟著滑鼠移動</span></li>
+      <li><kbd>P</kbd> / <kbd>Esc</kbd><span>暫停</span></li>
+      <li><kbd>M</kbd><span>音樂開關</span></li>
+    </ul>
+    <ul class="legend">
+      <li><b class="ic-can">⚡</b>電池＝血量：撞到障礙、跑步都會耗電；偶爾一次出現 6 顆，每顆 +5</li>
+      <li><b>⛸️</b>冰鞋：偶爾一次出現 6 雙，集滿自動加速（不會無敵）</li>
+      <li><b>🧲</b>磁鐵：自動吸過附近的電池</li>
+      <li><b>🛡️</b>護盾：短時間內撞到障礙也不扣電</li>
+    </ul>
+    <button id="startBtn" class="big">開始遊戲 <small>Enter</small></button>
+    <p class="best" id="bestMenu"></p>
+  </div>
+</div>
+
+<div id="pause" class="overlay hidden">
+  <div class="card small">
+    <h2>暫停中</h2>
+    <button id="resumeBtn" class="big">繼續 <small>P</small></button>
+    <button id="restartBtn" class="ghost">重新開始 <small>R</small></button>
+    <button id="homeBtn" class="ghost">回主選單</button>
+  </div>
+</div>
+
+<div id="over" class="overlay hidden">
+  <div class="card small">
+    <h2 id="overTitle">體力耗盡了…</h2>
+    <div class="newbest hidden" id="newBest">新紀錄！</div>
+    <div class="stats">
+      <div><small>距離</small><strong id="stDist">0 m</strong></div>
+      <div><small>禮物</small><strong id="stGifts">0</strong></div>
+      <div><small>電池</small><strong id="stCans">0</strong></div>
+    </div>
+    <p class="best" id="bestOver"></p>
+    <button id="againBtn" class="big">再跑一次 <small>Enter</small></button>
+    <button id="overHomeBtn" class="ghost">回主選單</button>
+  </div>
+</div>
+
+<div id="loading" class="overlay">
+  <div class="card small"><h2>載入中…</h2><p id="loadMsg">正在下載 3D 引擎</p></div>
+</div>
+
+<script type="module">
+// Three.js is loaded from a CDN (needs internet the first time), then the
+// game scripts run as classic scripts so the page also works from file://.
+const SOURCES = [
+  'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js',
+  'https://unpkg.com/three@0.170.0/build/three.module.js',
+];
+// a stalled download must not leave the page on "loading" forever: give each source a
+// time limit, then try the next one, and go round a few times
+const timeout = (ms) => new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms));
+let THREE = null;
+for (let round = 0; round < 3 && !THREE; round++) {
+  for (const url of SOURCES) {
+    try { THREE = await Promise.race([import(url), timeout(12000 + round * 8000)]); break; }
+    catch (e) { console.warn('three.js load failed', url, e); }
+  }
+}
+if (!THREE) {
+  document.getElementById('loadMsg').textContent = '無法載入 3D 引擎，請確認網路連線後重新整理頁面。';
+} else {
+  window.THREE = THREE;
+  const files = ['js/core.js', 'js/assets.js', 'js/models.js', 'js/skins.js', 'js/world.js', 'js/entities.js', 'js/game.js'];
+  for (const f of files) {
+    const s = document.createElement('script');
+    s.src = f; s.async = false;
+    document.body.appendChild(s);
+  }
+}
+</script>
+</body>
+</html>
