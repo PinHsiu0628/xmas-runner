@@ -520,6 +520,7 @@ def main():
         if a.stats_out:
             st = BENCH.stats()
             st = {k: st[k] for k in ('runs', 'current', 'frames', 'ms_avg', 'aim', 'xaim')}
+            st['dt_avg'] = getattr(BENCH.brain, 'dt_avg', None)
             st['hits'] = [{k: v for k, v in h.items() if k in ('kind', 'now', 'x', 'hw', 'px')} for h in BENCH.hits]
             with open(a.stats_out, 'w', encoding='utf-8') as f:
                 json.dump(st, f, ensure_ascii=False, default=float)

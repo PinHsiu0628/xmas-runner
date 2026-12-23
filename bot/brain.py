@@ -58,6 +58,8 @@ COAST_MAX = float(os.environ.get('XR_COAST_MAX', 12.0))
 COAST_FRAC = float(os.environ.get('XR_COAST_FRAC', 0.3))  # "changing": at least this share of the running amount
 HZ_TDIL = int(os.environ.get('XR_HZ_TDIL', 1))           # a moment counts as dangerous as its neighbours (steps)
 HZ_VLAT = float(os.environ.get('XR_HZ_VLAT', 5.0))       # sideways speed the plan may use (u per second)
+HZ_LEAD_K = float(os.environ.get('XR_HZ_LEAD_K', 0.0))   # lead grows by this per second of time between pictures
+HZ_LEAD_DT0 = 0.09                                         # ...counted from the bench's (~11 pictures a second)
 HZ_LEAD = float(os.environ.get('XR_HZ_LEAD', 0.18))      # steer towards where the plan is this long after lat
 HZ_W = float(os.environ.get('XR_HZ_W', 1000.0))          # cost of a sure hurt
 HZ_POW = float(os.environ.get('XR_HZ_POW', 1.0))         # probability ** HZ_POW before weighing
@@ -2787,7 +2789,8 @@ class Brain:
         self.boxes = boxes
         near = Hs[(st >= 0.1 - 1e-6) & (st <= 0.8 + 1e-6)]
         danger = float(near.max()) if near.size else 0.0
-        target = float(np.interp(HZ_LEAD, st, np.array(path, np.float64)))
+        lead = HZ_LEAD + HZ_LEAD_K * (getattr(self, 'dt_avg', HZ_LEAD_DT0) - HZ_LEAD_DT0)
+        target = float(np.interp(max(0.0, lead), st, np.array(path, np.float64)))
         return target, danger
 
     # ---------------------------------------------------------------- control
@@ -3076,6 +3079,7 @@ class Brain:
                 self.log(f'用上次這個畫面大小的校正：比例 {self.gain:.2f}、延遲 {self.lat * 1000:.0f} ms（不準會自動重校）')
         dt = 1 / 30 if self.t_prev is None else float(np.clip(t - self.t_prev, 0.004, 0.25))
         self.t_prev = t
+        self.dt_avg = 0.95 * getattr(self, 'dt_avg', dt) + 0.05 * dt     # time between pictures
         self.fi += 1
         Af = A.astype(np.float32)
         L = Af @ LUMA
