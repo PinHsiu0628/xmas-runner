@@ -229,6 +229,13 @@ class Bench:
             c = self.hz_cnt.setdefault(name, np.zeros(3))
             p, tt = P[k0:k1], T[k0:k1]
             c += (np.sum(p & tt), np.sum(p & ~tt), np.sum(~p & tt))
+        # per row (0.1 s steps ahead): tp, fp, fn, and danger that the network put one or two
+        # columns off (fn cells with a predicted danger cell within 2 columns)
+        near = np.zeros_like(P)
+        for d in (-2, -1, 1, 2):
+            near |= np.roll(P, d, axis=1)
+        r = np.stack([np.sum(P & T, 1), np.sum(P & ~T, 1), np.sum(~P & T, 1), np.sum(~P & T & near, 1)], 1)
+        self.hz_rows = r if getattr(self, 'hz_rows', None) is None else self.hz_rows + r
 
     def stats(self):
         ms = self.ms[-300:]
@@ -521,6 +528,9 @@ def main():
             st = BENCH.stats()
             st = {k: st[k] for k in ('runs', 'current', 'frames', 'ms_avg', 'aim', 'xaim')}
             st['dt_avg'] = getattr(BENCH.brain, 'dt_avg', None)
+            st['hz_live'] = BENCH.stats().get('hz_live')
+            hr = getattr(BENCH, 'hz_rows', None)
+            st['hz_rows'] = None if hr is None else hr.tolist()
             st['hits'] = [{k: v for k, v in h.items() if k in ('kind', 'now', 'x', 'hw', 'px')} for h in BENCH.hits]
             with open(a.stats_out, 'w', encoding='utf-8') as f:
                 json.dump(st, f, ensure_ascii=False, default=float)
