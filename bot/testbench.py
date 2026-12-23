@@ -263,6 +263,21 @@ class Bench:
 
 
 BENCH = None
+# XR_HZ_ORACLE=1: plan from the game's true danger map instead of the hazard network's (a test of
+# the planner and the steering alone; the AI never gets this outside the bench)
+ORACLE = os.environ.get('XR_HZ_ORACLE') == '1'
+SANTA_ORACLE = os.environ.get('XR_SANTA_ORACLE') == '1'   # and his true place in the picture
+
+
+def truth_grid(hx):
+    if not hx:
+        return None
+    try:
+        raw = np.frombuffer(bytes.fromhex(hx), np.uint8)
+    except ValueError:
+        return None
+    nb = 20 * 64 // 8
+    return np.unpackbits(raw[:nb], bitorder='little').reshape(20, 64).astype(np.float32)
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -348,6 +363,10 @@ class Handler(SimpleHTTPRequestHandler):
             if PAD != (0, 0):
                 frame = pad_frame(frame)
             BENCH.last = frame
+            if ORACLE:
+                BENCH.brain.hz_oracle = truth_grid(self.headers.get('X-Hz'))
+            if SANTA_ORACLE and 'sx' in q:
+                BENCH.brain.santa_oracle = float(q['sx'][0])
             t0 = time.perf_counter()
             acts, info = BENCH.brain.step(frame, t)
             if PAD != (0, 0):

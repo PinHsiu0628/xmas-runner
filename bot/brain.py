@@ -170,6 +170,27 @@ def col_of(u):
     return (u + U_MAX) / DU - 0.5
 
 
+def median_frames(frames):
+    """np.median(np.stack(frames), 0) for a few uint8 pictures, ~15x faster: an odd-even
+    transposition sort, element by element."""
+    a = list(frames)
+    n = len(a)
+    for p in range(n):
+        for i in range(p % 2, n - 1, 2):
+            lo = np.minimum(a[i], a[i + 1])
+            a[i + 1] = np.maximum(a[i], a[i + 1])
+            a[i] = lo
+    if n % 2:
+        return a[n // 2].astype(np.float64)
+    return (a[n // 2 - 1].astype(np.float64) + a[n // 2]) / 2
+
+
+def rgb_range(a):
+    """max - min over the last axis (3 colours) of a float array, quickly."""
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    return np.maximum(np.maximum(r, g), b) - np.minimum(np.minimum(r, g), b)
+
+
 def label_runs(mask):
     """8-connected components of a 2-D bool array, found on runs. Returns a list of
     (rows, starts, ends) arrays, one entry per run (ends exclusive)."""
@@ -280,7 +301,7 @@ class RoadModel:
         """The median of the kept frames, at full height (rows doubled), or this frame."""
         if not ROAD_BG or len(self.bg) < 4 or self.bg[-1].shape != Af[::2].shape:
             return Af
-        med = np.median(np.stack(self.bg), 0).astype(np.float32)
+        med = median_frames(self.bg).astype(np.float32)
         return np.repeat(med, 2, axis=0)[:h]
 
     def xl(self, y):
@@ -3044,7 +3065,9 @@ class Brain:
         self.fi += 1
         Af = A.astype(np.float32)
         L = Af @ LUMA
-        C = Af.max(2) - Af.min(2)
+        # colour range per pixel: three channel-wise compares (numpy's max/min over a length-3
+        # last axis is ~20x slower and took ~13 ms a frame)
+        C = rgb_range(Af)
         info = {'state': self.state, 'size': (w, h), 'scale': f}
 
         self.road.observe(Af, t)
@@ -3067,6 +3090,11 @@ class Brain:
             self.haz.push(t, self.seg_P[0])
             if HAZ_ON and self.state == PLAY:
                 self.hz_pred = self.haz.predict()
+                # test bench only (XR_HZ_ORACLE=1): the game's own answer in place of the network's,
+                # to tell seeing from planning and steering
+                orc = getattr(self, 'hz_oracle', None)
+                if orc is not None and self.hz_pred is not None:
+                    self.hz_pred = (orc, self.hz_pred[1], self.hz_pred[2])
         old = self.hz_pred is None or not HZ_SKIP_OLD      # the box detector is needed this frame
 
         # Santa
@@ -3087,6 +3115,11 @@ class Brain:
                 seen = self._nn_follow(t, x_pred, max_dev, seen)
             if seen and self.state == PLAY:
                 self.santa.x = x_pred + (0.25 if shaken else 0.6) * (self.santa.x - x_pred)
+                # test bench only (XR_SANTA_ORACLE=1): where he really is, to measure what the
+                # error in finding him costs
+                orc = getattr(self, 'santa_oracle', None)
+                if orc is not None:
+                    self.santa.x = orc
             if seen:
                 self.sx_hist.append((t, self.santa.x))
             self.sx_hist = [p for p in self.sx_hist if t - p[0] < 2.0]
@@ -3116,7 +3149,7 @@ class Brain:
             self._build_grid(h, w, yc)
         G = 0.25 * (Af[self.gy, self.gx] + Af[self.gy, self.gx1] + Af[self.gy1, self.gx] + Af[self.gy1, self.gx1])
         Lg = G @ LUMA
-        Cg = G.max(2) - G.min(2)
+        Cg = rgb_range(G)
         self.dbg_G = G
         r_head = self.row_of_y(self.santa.ytop) if self.santa.ok else 8
         self._flow(Lg, t, r_head)

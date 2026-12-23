@@ -23,4 +23,7 @@ pr = cProfile.Profile(); t0 = time.time(); pr.enable()
 for i, f in enumerate(frames[30:]): b.step(f, 2 + i / 15)
 pr.disable(); dt = (time.time() - t0) / max(1, len(frames) - 30)
 print(f'{dt*1000:.1f} ms per step')
-pstats.Stats(pr).sort_stats('cumulative').print_stats(25)
+st = pstats.Stats(pr).sort_stats(sys.argv[3] if len(sys.argv) > 3 else 'cumulative')
+st.print_stats(30)
+if len(sys.argv) > 4:
+    st.print_callers(sys.argv[4])
