@@ -4,6 +4,11 @@
 // actions, which become pointer events on the game canvas (the same drag a person would do).
 // Game state is read only for the score report sent to /bot/telemetry.
 const P = new URLSearchParams(location.search);
+// &ts=0.5: the game and the AI's clock run at half speed (the AI still gets pictures as fast as it
+// can take them): a slow computer then plays like a fast one, e.g. ~20 pictures per game second
+// like the Mac does with the phone, and &lag= (real ms) makes up the phone's delay
+const TS = +(P.get('ts') || 1);
+const gnow = () => performance.now() * TS;
 const LAG = +(P.get('lag') || 0);        // extra input delay in ms (to imitate iPhone Mirroring)
 const AUTO = P.get('auto') !== '0';      // start the next run automatically
 const FW = +(P.get('fw') || 480);        // width of the frames sent to the AI
@@ -27,7 +32,7 @@ const clock = () => (HAZ ? fakeNow : performance.now());
 if (TICK && !HAZ) {
   let queue = [];
   window.requestAnimationFrame = (cb) => { queue.push(cb); return queue.length; };
-  setInterval(() => { const cbs = queue; queue = []; const now = performance.now(); for (const cb of cbs) cb(now); }, 1000 / 60);
+  setInterval(() => { const cbs = queue; queue = []; const now = gnow(); for (const cb of cbs) cb(now); }, 1000 / 60);
 }
 
 const until = (fn) => new Promise((res) => { const id = setInterval(() => { if (fn()) { clearInterval(id); res(); } }, 50); });
@@ -141,7 +146,7 @@ W.renderer.render = function (scene, camera) {
     return;
   }
   render0(scene, camera);
-  const now = performance.now();
+  const now = gnow();
   if (G.lastHitT !== hitSeen) {
     hitSeen = G.lastHitT;
     if (G.state === 'playing' || G.state === 'dying') {

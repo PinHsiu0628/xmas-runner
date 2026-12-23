@@ -471,7 +471,7 @@
   let lastT = performance.now();
   function frame(now) {
     requestAnimationFrame(frame);
-    const dt = Math.min(0.05, (now - lastT) / 1000);
+    const dt = Math.max(0, Math.min(0.05, (now - lastT) / 1000));   // max: a test clock may start below lastT
     lastT = now;
     if (G.state === 'playing') update(dt);
     else if (G.state === 'menu') {
