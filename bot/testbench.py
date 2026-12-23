@@ -249,6 +249,14 @@ class Bench:
             xs = {'mean_u': round(float(err.mean()), 4), 'outward_mean_u': round(float((err * sgn).mean()), 4),
                   'std_u': round(float(err.std()), 4), 'per_mps_u': round(k, 4),
                   'p95_u': round(float(np.percentile(np.abs(err), 95)), 4), 'n': len(X)}
+            if X.shape[1] > 6:
+                for nm, col in (('raw', 5), ('pred', 6)):
+                    e2 = (X[:, col] - X[:, 0]) / X[:, 3]
+                    e2 = e2[np.isfinite(e2)]
+                    if len(e2) > 50:
+                        xs[nm + '_std_u'] = round(float(e2.std()), 4)
+                        xs[nm + '_mean_u'] = round(float(e2.mean()), 4)
+                        xs[nm + '_p95_u'] = round(float(np.percentile(np.abs(e2 - e2.mean()), 95)), 4)
         hzq = {}
         for name, (tp, fp, fn) in self.hz_cnt.items():
             hzq['iou_' + name] = round(float(tp / max(1, tp + fp + fn)), 3)
@@ -395,8 +403,10 @@ class Handler(SimpleHTTPRequestHandler):
                     # in road half widths (as the AI reads them), with his sideways speed
                     f = b.size[2]
                     hw = max(1.0, b.road.hw(b.santa.yfeet))
+                    sx_raw = getattr(b, 'santa_seen_x', None)
                     BENCH.xpairs.append((float(q['sx'][0]) / f, float(b.santa.x), float(q.get('vx', ['0'])[0]), hw,
-                                         float(q['px'][0])))
+                                         float(q['px'][0]), float('nan') if sx_raw is None else float(sx_raw),
+                                         float(getattr(b, 'santa_pred_x', float('nan')))))
                     BENCH.xpairs = BENCH.xpairs[-6000:]
             BENCH.ms.append((time.perf_counter() - t0) * 1000)
             BENCH.frames += 1

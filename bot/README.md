@@ -691,3 +691,15 @@ bot/.venv/bin/python bot/vision/train.py --data ~/xr-data --out bot/vision/seg.p
 `hazard/data/20261223-app1`），從原本的 hazard.pt 加上 g1 資料微調 3 輪（3090 約 9 分鐘）→ `hazard/hazard_app1.pt`，
 已換成 `hazard/hazard.pt`（舊的在 `backups/hazard-20261223-before-app1.pt`，PC 上是 `hazard\hazard_before_app1.pt`）。
 固定路線比較，總撞擊次數：路線 1 92→81、路線 2 80→60。規劃器假設的橫移速度（XR_HZ2_VLAT 3.5→6、9）沒有穩定差別，維持原樣。
+
+## 找出撞擊原因：給 AI「標準答案」做對照（12/23 夜，尚未實機驗證）
+
+測試台加了兩個只在測試台有效的開關：`XR_HZ_ORACLE=1`（用遊戲真正的危險地圖取代危險網路）、
+`XR_SANTA_ORACLE=1`（用角色真正的位置）。同一條固定路線（CSEED:1、不會死、8 分鐘、一次只跑一組——
+同時跑四組會互相拖慢，撞擊多 2–3 倍）：
+
+    正常 53 次｜危險地圖給答案 43｜角色位置給答案 34｜兩個都給 24
+
+→ 角色位置估不準是最大的單一原因。改成以神經網路找角色為主（顏色追蹤會被旁邊的紅白路障、火焰、
+撞擊紅光拉偏）：53→39；再加上危險地圖兩列之間取較危險那列：→33（XR_SANTA_NN、XR_HZ2_TMAX，預設開）。
+另外把 AI 每步計算加速約 1/3（結果完全相同）。轉向提前量 XR_HZ_LEAD：0.18 最好（0.08→93 次、0→359 次）。

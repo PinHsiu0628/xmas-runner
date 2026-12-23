@@ -139,6 +139,8 @@ HZ2_VLAT = float(os.environ.get('XR_HZ2_VLAT', 3.5))
 HZ2_SWITCH = float(os.environ.get('XR_HZ2_SWITCH', 60.0))
 HZ2_BIG = 1e5
 # planned moments: HZ2_DT1 apart for the first HZ2_T1 s after the commands arrive, then 0.1 s
+SANTA_NN = os.environ.get('XR_SANTA_NN', '1') == '1'   # find Santa by the network first, colour second (12/23: bench 53 -> 39 hits)
+HZ2_TMAX = os.environ.get('XR_HZ2_TMAX', '1') == '1'   # moments between map rows take the worse row (with SANTA_NN: 39 -> 33)
 HZ2_DT1 = float(os.environ.get('XR_HZ2_DT1', 0.05))
 HZ2_T1 = float(os.environ.get('XR_HZ2_T1', 1.0))
 # how much the hazard network's own danger map counts (0: danger comes only from the near guard,
@@ -1380,6 +1382,13 @@ class Brain:
         m = sum(bl[0] for bl in grp)
         cx = sum(bl[0] * bl[1] for bl in grp) / m
         x_nn = cx + self.nn_off
+        if SANTA_NN:
+            # the network's answer first: the colour model is pulled by red things next to him
+            # (barrier stripes, flames, the hit flash), and that is when it matters most
+            sa.x = cx
+            sa.seen_t = t
+            sa.conf = max(sa.conf, 0.5)
+            return True
         if seen and abs(sa.x - x_nn) < 0.6 * sa.w:
             # both see him: learn the small difference between the two ways of finding his middle
             self.nn_off = 0.95 * self.nn_off + 0.05 * float(np.clip(sa.x - cx, -0.3 * sa.w, 0.3 * sa.w))
@@ -2679,7 +2688,12 @@ class Brain:
         r0 = np.floor(rf).astype(np.intp)
         r1 = np.minimum(r0 + 1, HK - 1)
         a = (rf - r0).astype(np.float32)[:, None]
-        Hs = (Hu[r0] * (1 - a) + Hu[r1] * a).astype(np.float32)
+        if HZ2_TMAX:
+            # between two rows of the map the worse one counts: a row is 0.1 s (2-3 m) of road,
+            # and an obstacle seen in only one of them is still there half way between
+            Hs = np.maximum(Hu[r0], Hu[r1]).astype(np.float32)
+        else:
+            Hs = (Hu[r0] * (1 - a) + Hu[r1] * a).astype(np.float32)
         Qs = (Qu[r0] * (1 - a) + Qu[r1] * a).astype(np.float32)
         Hs[0] = 0.0                       # step 0: where the moves already sent put him
         Qs[0] = 0.0
@@ -3113,6 +3127,8 @@ class Brain:
             seen = self.santa.track(A, t, x_pred, max_dev)
             if self.seg_P is not None:
                 seen = self._nn_follow(t, x_pred, max_dev, seen)
+            self.santa_seen_x = self.santa.x if seen else None   # before blending (bench reports)
+            self.santa_pred_x = x_pred
             if seen and self.state == PLAY:
                 self.santa.x = x_pred + (0.25 if shaken else 0.6) * (self.santa.x - x_pred)
                 # test bench only (XR_SANTA_ORACLE=1): where he really is, to measure what the
