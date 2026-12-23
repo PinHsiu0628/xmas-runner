@@ -331,17 +331,37 @@
     return 8 + (n - 1) * s + 6;
   }
 
+  function seeded(a) {                       // mulberry32
+    return () => {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), a | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
   E.spawner = {
     reset() {
+      // C.CSEED (a test setting): the same courses in the same order on every page with that seed,
+      // whatever the player does (the spawner draws its own numbers; effects keep Math.random)
+      this.rng = C.CSEED ? seeded((C.CSEED * 1000 + (this.games = (this.games || 0) + 1)) >>> 0) : null;
       this.cursor = 45; this.last = ''; this.archIdx = 0;
-      this.nextCans = U.rand(140, 200); this.nextSkates = U.rand(330, 430); this.nextPower = U.rand(240, 320);
+      this.own(() => { this.nextCans = U.rand(140, 200); this.nextSkates = U.rand(330, 430); this.nextPower = U.rand(240, 320); });
+    },
+    own(fn) {
+      if (!this.rng) return fn();
+      const r0 = Math.random;
+      Math.random = this.rng;
+      try { return fn(); } finally { Math.random = r0; }
     },
     update(dist) {
       while (E.goalAt(this.archIdx) < dist + C.AHEAD) { const m = E.goalAt(this.archIdx); E.addGoal(m, m); this.archIdx++; }
       while (this.cursor < dist + C.AHEAD) this.spawnOne();
     },
-    spawnOne() {
-      const D = difficulty(this.cursor), sp = C.SPEED;
+    spawnOne() { this.own(() => this.spawnOne0()); },
+    spawnOne0() {
+      // C.SP_MUL < 1 packs a pattern's rows closer (as if slower); C.LEAD m of the empty run-in
+      // before each pattern are dropped (test settings: both default to the game's own)
+      const D = difficulty(this.cursor), sp = C.SPEED * (C.SP_MUL || 1), lead = C.LEAD || 0;
       let len;
       if (this.cursor >= this.nextCans) {
         len = cluster('can', this.cursor);
@@ -355,7 +375,7 @@
         let name = U.weighted(weights(D));
         if (name === this.last) name = U.weighted(weights(D));
         this.last = name;
-        len = P[name](this.cursor, D, sp);
+        len = P[name](this.cursor - lead, D, sp) - lead;
       }
       const gap = (U.lerp(22, 11, D) + sp * 0.4 + U.rand(0, 5)) * (C.GAP_MUL || 1);
       const g0 = this.cursor + len;

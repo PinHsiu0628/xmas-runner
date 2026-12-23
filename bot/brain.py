@@ -40,8 +40,8 @@ LAGS = np.arange(0.0, 0.461, 0.02)   # input delays tried when re-measuring the 
 # Steering closes the gap to the target with this time constant (seconds) rather than in one
 # frame: a one-frame (deadbeat) correction starts to wobble as soon as the delay guess is a
 # little off or frames come unevenly, and then he never stands still where he should be.
-STEER_TAU = float(os.environ.get('XR_STEER_TAU', 0.12))    # 0: the old one-frame correction (for comparing)
-STEER_VMAX = float(os.environ.get('XR_STEER_VMAX', 6.0))   # fastest sideways steering, road half widths per second
+STEER_TAU = float(os.environ.get('XR_STEER_TAU', 0.06))    # 0.12 before 12/23 (bench App mode: 8.4 -> 6.5 hits/km); 0: the old one-frame correction (for comparing)
+STEER_VMAX = float(os.environ.get('XR_STEER_VMAX', 12.0))  # fastest sideways steering, road half widths per second
 PLAN_DEPTH = os.environ.get('XR_PLAN_DEPTH', 'recent')  # 'union': a box reaches as far as it ever looked (old way)
 OLD_CONFIRM = os.environ.get('XR_OLD_CONFIRM') == '1'    # the old confirmation rules (for comparing)
 HAZ_ON = os.environ.get('XR_NO_HAZ') != '1'              # plan from the hazard network when there is one
@@ -95,6 +95,12 @@ GEO_CONFIRM = os.environ.get('XR_GEO_CONFIRM', '1') == '1'  # 0: only drop what 
 # from its map, every way looked as bad as the obstacle itself, and the cheapest of the bad ways
 # could be straight through a row of spikes while he stood where nothing would have touched him.
 PLAN_V = int(os.environ.get('XR_PLAN', 2))
+# XR_IMIT=1: where to steer comes from the imitation network (imitate/imit.pt, learned from a
+# person playing the real game) instead of the planner; everything else (finding Santa,
+# calibration, how the mouse moves him) stays the same. XR_IMIT_HOR: how far ahead it looks.
+IMIT = os.environ.get('XR_IMIT', '0') == '1'
+IMIT_PT = os.environ.get('XR_IMIT_PT')
+IMIT_HOR = float(os.environ.get('XR_IMIT_HOR', '0.4'))
 # the near guard: when a thing's foot reaches his feet = rows ahead / road speed (measured on the
 # App recordings: median error -0.06 .. 0.00 s, where "one row less" was 0.07 - 0.13 s early); it
 # touches him from GEO_PRE before that to GEO_POST after, and the timing is unsure by
@@ -1109,6 +1115,14 @@ class Brain:
         self.learn = learn
         self.size = None
         self.view = Viewport()
+        self.imit = None
+        if IMIT:
+            from imitate.policy import Imitator, Oracle, DEFAULT as IMIT_DEFAULT
+            if os.environ.get('XR_IMIT_ORACLE'):
+                self.imit = Oracle(os.environ['XR_IMIT_ORACLE'])     # checking the checker only
+            else:
+                self.imit = Imitator(IMIT_PT or IMIT_DEFAULT)
+            self.log('用模仿網路決定往哪走（學自真人玩 App）')
         # real play (play.py sets safe): the AI never starts a game, and after letting go because
         # the game may have ended it does not press again on its own. A press on a start or end
         # screen can land on a button (play again, revive, shop) and use up a game, or money
@@ -1148,6 +1162,27 @@ class Brain:
             # cut off around the game (which can come out a little different each time)
             h, w = self.view.full
         return f'{w * f}x{h * f}'
+
+    def _find_setup(self):
+        """The calibration for this window size; a window a few percent bigger or smaller
+        (iPhone Mirroring does not always open at the same size) uses the closest one."""
+        key = self._setup_key()
+        if key in self.setups:
+            return self.setups[key]
+        try:
+            w, h = (float(v) for v in key.split('x'))
+        except ValueError:
+            return None
+        best, bd = None, None
+        for k, sv in self.setups.items():
+            try:
+                w0, h0 = (float(v) for v in k.split('x'))
+            except ValueError:
+                continue
+            d = max(abs(math.log(w / w0)), abs(math.log(h / h0)))
+            if d < 0.06 and (bd is None or d < bd):
+                best, bd = sv, d
+        return best
 
     # ---------------------------------------------------------------- state
     def full_reset(self):
@@ -2984,13 +3019,20 @@ class Brain:
             self.view.note = None
         self._A = A
         h, w = A.shape[:2]
+        if self.imit is not None:
+            # the same part of the picture it learned from: the game area, at full size
+            if self.view.box is not None:
+                y0, y1, x0, x1 = (int(round(v * f)) for v in self.view.box)
+                self.imit.push(t, frame[y0:y1, x0:x1])
+            else:
+                self.imit.push(t, frame)
         if self.size != (h, w, f):
             if self.pressed:
                 acts.append({'type': 'up'})
             self.size = (h, w, f)
             self.full_reset()
             self.size = (h, w, f)
-            sv = self.setups.get(self._setup_key())
+            sv = self._find_setup()
             if sv and 0.25 <= sv.get('gain', 0) <= 4 and 0 <= sv.get('lat', -1) <= 0.6:
                 self.gain = self.g_cal = float(sv['gain'])
                 self.lat = float(sv['lat'])
@@ -3202,6 +3244,12 @@ class Brain:
                 self._refine_gain(t)
                 u_t = float(np.clip(COL_U[0] + target * DU, -self.hard[0], self.hard[1]))
                 xt = self.road.x_at(u_t, self.santa.yfeet)
+                if self.imit is not None:
+                    xi = self.imit.target(t, IMIT_HOR)
+                    if xi is not None:
+                        xt = float(np.clip(xi, 0.03, 0.97)) * w
+                        info['imit'] = round(xi, 3)
+                        u_t = float(self.road.u_at(xt, self.santa.yfeet))
                 x_pred = self.santa.x + self.gain * pend
                 vmax = STEER_VMAX * max(4.0, self.road.hw(self.santa.yfeet))     # px per second
                 kf = 1.0 - math.exp(-dt / STEER_TAU) if STEER_TAU > 0 else 0.85
@@ -3234,7 +3282,7 @@ class Brain:
                     e = tr.extents(t)
                     tl.append((tr.id, tr.ref + e[0], tr.ref + e[1], float(COL_U[0] + (e[2] - 0.5) * DU),
                                float(COL_U[0] + (e[3] + 0.5) * DU), tr.pbad, tr.conf, tr.kind))
-                self.trace.append((t, float(u_now), float(COL_U[0] + target * DU), self.rate, tl,
+                self.trace.append((t, float(u_now), float(u_t), self.rate, tl,
                                    [float(COL_U[0] + c * DU) for r, c in (self.path or [])[:30]],
                                    getattr(self, 'hz_grid', None) if self.hz_pred is not None else None, self.lat))
                 self.trace = self.trace[-90:]

@@ -433,6 +433,8 @@ def main():
     ap.add_argument('--no-haz', action='store_true', help='plan from the tracked boxes, not the hazard network')
     ap.add_argument('--record', default=None, help='folder to record the session in (video + what the AI made '
                                                    'of each picture, as play.py does; see bot/replay.py)')
+    ap.add_argument('--minutes', type=float, default=0, help='stop by itself after this long (0: never)')
+    ap.add_argument('--stats-out', default=None, help='write the final stats (runs, hits) to this JSON file on exit')
     a = ap.parse_args()
     if not a.no_nn:
         global SEG
@@ -447,7 +449,7 @@ def main():
     if SEG is not None and not a.no_haz:
         global HAZ
         from hazard.net import Hazard, DEFAULT as HZ_DEFAULT
-        hp = a.haz or HZ_DEFAULT
+        hp = a.haz or os.environ.get('XR_HAZ_PT') or HZ_DEFAULT
         if os.path.exists(hp):
             HAZ = Hazard(hp)
             log(f'用危險預測網路規劃路線：{hp}')
@@ -470,18 +472,28 @@ def main():
     def _stop(*_):
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, _stop)
-    signal.signal(signal.SIGHUP, _stop)
+    if hasattr(signal, 'SIGHUP'):
+        signal.signal(signal.SIGHUP, _stop)
     # a page asks for its dozen files all at once: with the default queue of 5 waiting connections
     # macOS turns the rest away, and the page never starts (headless.py then reloads it)
     HTTPServer.request_queue_size = 128
     srv = HTTPServer(('127.0.0.1', a.port), Handler)
     log(f'測試台已啟動：http://127.0.0.1:{a.port}/?bot=1')
+    if a.minutes > 0:
+        import threading
+        threading.Timer(a.minutes * 60, srv.shutdown).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
         BENCH.save()
+        if a.stats_out:
+            st = BENCH.stats()
+            st = {k: st[k] for k in ('runs', 'current', 'frames', 'ms_avg', 'aim', 'xaim')}
+            st['hits'] = [{k: v for k, v in h.items() if k in ('kind', 'now', 'x', 'hw', 'px')} for h in BENCH.hits]
+            with open(a.stats_out, 'w', encoding='utf-8') as f:
+                json.dump(st, f, ensure_ascii=False, default=float)
         if REC is not None:
             REC.close()
             log(f'錄影存好了：{REC.folder}（{REC.size_mb():.0f} MB）')

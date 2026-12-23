@@ -232,6 +232,35 @@
   };
   (presets[name] || presets.rand)();
   closeCam();
+  appCam();
+  cfgOverride();
+
+  // &app=1: the camera and pacing measured from the phone App this AI is meant for (only where
+  // things land in the picture and how fast they come; the look stays the skin's own):
+  // feet at 0.70 of the height, the road ~0.94 of the width there, the horizon above the top,
+  // obstacles narrower than the road and close together, and the same hard mix all game long
+  // (no easy start).
+  // &fit=feet,vp,road,fovMul overrides the camera part
+  function appCam() {
+    if (P.get('app') !== '1' && !P.get('fit')) return;
+    // measured on the phone recording (bot/imitate/measure.py): an obstacle takes ~2.2 s from a
+    // quarter of the way down to the feet, ~0.9 s from half way and ~0.3 s from three quarters;
+    // there Santa can run on all of the asphalt (the human's Santa went from 0.06 to 0.96 of the width)
+    const f = (P.get('fit') || '0.70,-0.10,0.94,0.80').split(',').map(Number);
+    S.camFit = { feet: f[0], vp: f[1], road: f[2] };
+    S.fovMul = f[3] || 0.8;
+    S.close = true;
+    if (P.get('app') === '1') {
+      Object.assign(C, { RW: 7, PX: 6.2, ROAD_PAD: 1.16, SPEED: 26, GAP_MUL: 0.25, LEAD: 8, SP_MUL: 0.65, D_OFF: 3000 });
+    }
+  }
+  // &cfg=SPEED:24,GAP_MUL:0.7 sets any game number (core.js XR.C) by name
+  function cfgOverride() {
+    for (const kv of (P.get('cfg') || '').split(',')) {
+      const [k, v] = kv.split(':');
+      if (k && v !== undefined && isFinite(+v)) C[k] = +v;
+    }
+  }
   if (S.filter) style(`#stage,#fx{filter:${S.filter}}`);
 
   // &close=P: with chance P per page load, a close, steep camera of the kind phone runners use:

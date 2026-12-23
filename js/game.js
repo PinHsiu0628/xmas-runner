@@ -371,6 +371,7 @@
 
     if (G.energy <= 10 && !G.lowWarned) { G.lowWarned = true; A.warn(); banner('⚡', '電量不足！快吃電池', 'red'); }
     if (G.energy > 16) G.lowWarned = false;
+    if (C.IMMORTAL && G.energy <= 0) G.energy = C.ENERGY_MAX;   // a test setting: one long run, hits still counted
     if (G.energy <= 0) { G.energy = 0; gameOver(G.time - G.lastHitT < 0.3 ? 'hit' : 'energy'); }
   }
 

@@ -199,8 +199,11 @@ function grab(now) {
   const vw = innerWidth, vh = innerHeight;
   fw = FW; fh = Math.round(FW * vh / vw);
   if (cap.width !== fw || cap.height !== fh) { cap.width = fw; cap.height = fh; }
+  const tc0 = performance.now();
   compose(vw, vh);
+  const tc1 = performance.now();
   const img = ctx.getImageData(0, 0, fw, fh);
+  const tc2 = performance.now();
   busy = true;
   const t0 = performance.now();
   // px and the object list (the truth) only go into the bench's accuracy report, never to the AI
@@ -226,6 +229,9 @@ function grab(now) {
     bytes[(HK * HJ) / 8] = Math.max(0, ja); bytes[(HK * HJ) / 8 + 1] = Math.max(0, jb);
     hzHex = Array.from(bytes, (v) => v.toString(16).padStart(2, '0')).join('');
   }
+  // how long each part of a capture takes (read by bot/imitate/probe.py)
+  const ct = (window.__capT = window.__capT || [0, 0, 0, 0]);
+  ct[0]++; ct[1] += tc1 - tc0; ct[2] += tc2 - tc1; ct[3] += performance.now() - tc2;
   fetch(`/bot/frame?w=${fw}&h=${fh}&t=${(now / 1000).toFixed(4)}&dbg=${SHOW ? 1 : 0}&px=${G.px.toFixed(3)}&sx=${sxTrue.toFixed(2)}&vx=${G.vx.toFixed(2)}`,
     { method: 'POST', body: img.data.buffer, headers: { 'X-Truth': JSON.stringify({ o: truth, sp: +G.speed.toFixed(2), sh: G.timers.shield > 0 ? 1 : 0 }), 'X-Hz': hzHex } })
     .then((r) => r.json())

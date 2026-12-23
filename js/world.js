@@ -104,9 +104,10 @@
     const world = (W.world = new THREE.Group());
     scene.add(world);
 
-    // road + ground are fixed to the camera rig; their textures scroll
+    // road + ground are fixed to the camera rig; their textures scroll. C.ROAD_PAD > 1 (a test
+    // setting) widens the picture of the road so its snowy edges lie outside where Santa can run
     tex.road.repeat.set(1, 13);
-    const road = (W.road = new THREE.Mesh(new THREE.PlaneGeometry(C.RW * 2, 260).rotateX(-Math.PI / 2),
+    const road = (W.road = new THREE.Mesh(new THREE.PlaneGeometry(C.RW * 2 * (C.ROAD_PAD || 1), 260).rotateX(-Math.PI / 2),
       new THREE.MeshStandardMaterial({ map: tex.road, roughness: 0.92 })));
     road.position.set(0, 0, -90); road.receiveShadow = true; scene.add(road);
     tex.snow.repeat.set(400 / 16, 260 / 16);

@@ -41,7 +41,11 @@ def find_ffmpeg():
     for p in ('/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg'):
         if os.path.exists(p):
             return p
-    return None
+    try:  # the copy that comes with the imageio-ffmpeg package (used on Windows)
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return None
 
 
 class Recorder:

@@ -164,6 +164,15 @@ def mouse_pos():
     return float(p.x), float(p.y)
 
 
+def _near_segment(x, y, a, b, tol):
+    """Is (x, y) within tol of the straight line from a to b?"""
+    ax, ay = a; bx, by = b
+    vx, vy = bx - ax, by - ay
+    L = vx * vx + vy * vy
+    u = 0.0 if L == 0 else max(0.0, min(1.0, ((x - ax) * vx + (y - ay) * vy) / L))
+    return max(abs(x - (ax + u * vx)), abs(y - (ay + u * vy))) <= tol
+
+
 class Mouse:
     """Left button press / drag / release at screen points, keeping track of the button."""
 
@@ -172,12 +181,15 @@ class Mouse:
         self.pos = None
         self.t_post = 0.0
         self.odd = 0
+        self.prev = None
 
     def _post(self, kind, x, y):
         ev = Quartz.CGEventCreateMouseEvent(None, kind, (x, y), Quartz.kCGMouseButtonLeft)
         if kind in (Quartz.kCGEventLeftMouseDown, Quartz.kCGEventLeftMouseUp):
             Quartz.CGEventSetIntegerValueField(ev, Quartz.kCGMouseEventClickState, 1)
         Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+        if self.pos != (x, y):
+            self.prev = self.pos
         self.pos = (x, y)
         self.t_post = time.perf_counter()
 
@@ -212,6 +224,13 @@ class Mouse:
             return False
         x, y = mouse_pos()
         d = max(abs(x - self.pos[0]), abs(y - self.pos[1]))
+        if self.prev is not None and time.perf_counter() - self.t_post < 0.25:
+            # right after a jump of our own the system may still report where we were before
+            # (or somewhere on the way): that is not the person's hand
+            dp = max(abs(x - self.prev[0]), abs(y - self.prev[1]))
+            on_way = _near_segment(x, y, self.prev, self.pos, tol)
+            if dp <= tol or on_way:
+                return False
         if d > 3 * tol:
             self.odd += 2                  # a big jump: that was a hand, not timing
         elif d > tol:
@@ -223,4 +242,5 @@ class Mouse:
     def forget(self):
         """The person has the mouse now: stop comparing against our last position."""
         self.pos = None
+        self.prev = None
         self.odd = 0

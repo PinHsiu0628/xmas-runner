@@ -18,6 +18,11 @@ ALL = '360x780,390x844,430x932,414x896,600x900,768x1024,1024x768,800x600'
 MIX = [('haz=1&show=0&skin=orig&xtra=1&close=0.7&fence=0.6', PS),
        ('haz=1&show=0&skin=orig&xtra=1&close=0.4&fence=0.4', PS),
        ('haz=1&show=0&skin=rand&xtra=1&close=0.4&fence=0.4', ALL)]
+# --mix app: the test game's App mode (camera, road width and obstacle density measured from the
+# phone recording; see skins.js appCam), in the game's own look and in random looks
+MIX_APP = [('haz=1&show=0&skin=orig&xtra=1&app=1&fence=0.5', PS),
+           ('haz=1&show=0&skin=orig&xtra=1&app=1&fence=0.2', PS),
+           ('haz=1&show=0&skin=rand&xtra=1&app=1&fence=0.4', PS)]
 
 
 def main():
@@ -29,6 +34,7 @@ def main():
     ap.add_argument('--collectors', type=int, default=1, help='one Python process handles ~150 pictures/s: run several')
     ap.add_argument('--seg', default=os.path.join(BOT, 'vision', 'seg.pt'))
     ap.add_argument('--shard', type=int, default=4000)
+    ap.add_argument('--mix', default='default', choices=['default', 'app'])
     ap.add_argument('--logs', default=None, help='folder for the logs (default: next to --out)')
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
@@ -41,7 +47,8 @@ def main():
     time.sleep(10)
     hl = []
     for i in range(a.windows):
-        q, sizes = MIX[i % len(MIX)]
+        mix = MIX_APP if a.mix == 'app' else MIX
+        q, sizes = mix[i % len(mix)]
         port = a.port + (i % a.collectors)
         hl.append(subprocess.Popen([py, os.path.join(BOT, 'headless.py'), '--port', str(port), '--minutes', str(a.minutes),
                                     '--width', '390', '--height', '844', '--query', q, '--reseed', '75', '--sizes', sizes],

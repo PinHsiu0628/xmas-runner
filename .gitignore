@@ -33,3 +33,6 @@ __pycache__/
 /bot/backups/
 
 # ---- 原版 App 的截圖和素材（repo 是私人的，所以有放上去；改成公開前要排除 /source/）
+
+# ---- 手機錄的原始影片（約 1 GB，個人遊玩畫面）
+/source/ScreenRecording_*
