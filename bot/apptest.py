@@ -62,7 +62,14 @@ def find_ffmpeg():
     for p in ('/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg'):
         if os.path.exists(p):
             return p
-    return 'ffmpeg'
+    import shutil
+    if shutil.which('ffmpeg'):
+        return 'ffmpeg'
+    try:  # the copy that comes with the imageio-ffmpeg package (used on Windows)
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except ImportError:
+        return 'ffmpeg'
 
 
 def load_brain(path, env):
@@ -204,10 +211,16 @@ def collect_cached(folder, brain_path, env):
         h.update(f'{p}{st.st_size}{st.st_mtime}'.encode())
     fn = os.path.join(CACHE, os.path.basename(folder) + '_' + h.hexdigest()[:12] + '.pkl')
     if os.path.exists(fn):
-        return pickle.load(open(fn, 'rb'))
+        try:
+            return pickle.load(open(fn, 'rb'))
+        except (EOFError, pickle.UnpicklingError):
+            pass    # half written by a run that was stopped: work it out again
     B = load_brain(brain_path, env)
     d = collect(folder, B)
-    pickle.dump(d, open(fn, 'wb'))
+    # several runs at once may want the same file: each writes its own copy and swaps it in whole
+    tmp = f'{fn}.{os.getpid()}.tmp'
+    pickle.dump(d, open(tmp, 'wb'))
+    os.replace(tmp, fn)
     return d
 
 

@@ -51,6 +51,9 @@ class Store:
         os.makedirs(out, exist_ok=True)
         self.q = queue.Queue(maxsize=64)
         self.dev = torchdev.pick()
+        # picture sizes and batch counts change from call to call: cuDNN's per-shape tuning would
+        # run again for each new shape and cost far more than it saves
+        torch.backends.cudnn.benchmark = False
         ck = torch.load(seg_path, map_location='cpu')
         self.net = SegNet()
         self.net.load_state_dict(ck['state'])
@@ -207,7 +210,8 @@ def main():
     def _stop(*_):
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, _stop)
-    signal.signal(signal.SIGHUP, _stop)
+    if hasattr(signal, 'SIGHUP'):
+        signal.signal(signal.SIGHUP, _stop)
     # a page asks for its dozen files all at once: with the default queue of 5 waiting connections
     # macOS turns the rest away, and the page never starts
     ThreadingHTTPServer.request_queue_size = 128
@@ -223,6 +227,15 @@ def main():
             log(f'收到 {s.n_in} 張（{(s.n_in - last) / 30:.1f} 張/秒），已處理 {s.n_kept}，佇列 {s.q.qsize()}')
             last = s.n_in
     threading.Thread(target=report, daemon=True).start()
+
+    def stop_file():
+        # Windows has no polite way to stop another process: a file named STOP in --out ends it cleanly
+        f = os.path.join(STORE.out, 'STOP')
+        while not os.path.exists(f):
+            time.sleep(1)
+        log('看到 STOP 檔，結束收集')
+        srv.shutdown()
+    threading.Thread(target=stop_file, daemon=True).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

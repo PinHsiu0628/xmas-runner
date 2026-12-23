@@ -18,10 +18,14 @@ size picked from --sizes.
 import argparse
 import json
 import random
+import sys
 import time
 import urllib.request
 
 from playwright.sync_api import sync_playwright
+
+# draw WebGL on the real graphics card: Metal on a Mac, Direct3D 11 on Windows, OpenGL elsewhere
+ANGLE = '--use-angle=' + {'darwin': 'metal', 'win32': 'd3d11'}.get(sys.platform, 'gl')
 
 
 def stats(port):
@@ -63,7 +67,7 @@ def main():
                     except Exception:
                         pass
                 browser = p.chromium.launch(channel='chrome', headless=not a.show,
-                                            args=['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist',
+                                            args=[ANGLE, '--enable-gpu', '--ignore-gpu-blocklist',
                                                   '--disable-background-timer-throttling',
                                                   '--disable-renderer-backgrounding',
                                                   '--disable-backgrounding-occluded-windows'])

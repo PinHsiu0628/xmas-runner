@@ -20,6 +20,9 @@ DEFAULT = os.path.join(HERE, 'seg.pt')
 class Seg:
     def __init__(self, path=DEFAULT, device=None):
         self.dev = device or (torchdev.pick())
+        # picture sizes and batch counts change from call to call: cuDNN's per-shape tuning would
+        # run again for each new shape and cost far more than it saves
+        torch.backends.cudnn.benchmark = False
         ck = torch.load(path, map_location='cpu')
         self.net = SegNet()
         self.net.load_state_dict(ck['state'])

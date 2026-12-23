@@ -69,6 +69,9 @@ def shrink(P):
 class Hazard:
     def __init__(self, path=DEFAULT, device=None):
         self.dev = device or (torchdev.pick())
+        # picture sizes and batch counts change from call to call: cuDNN's per-shape tuning would
+        # run again for each new shape and cost far more than it saves
+        torch.backends.cudnn.benchmark = False
         ck = torch.load(path, map_location='cpu')
         self.offs = tuple(int(o) for o in ck.get('offs', OFFS))
         self.net = HazardNet(n_frames=len(self.offs), ch=tuple(ck.get('ch', (32, 48, 64, 96, 128))),
