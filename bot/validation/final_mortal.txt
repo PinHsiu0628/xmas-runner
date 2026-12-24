@@ -1,0 +1,16 @@
+fm0_off games 40 ends {'hit': 37, 'energy': 3}
+  after the dash:  worst 261 P10 876 P50 2103 P90 5022 best 8660
+  +890 m:          worst 1151 P10 1766 P50 2993 P90 5912 best 9550
+  reach, after the dash {1000: '35/40', 2000: '21/40', 3000: '13/40', 5000: '4/40', 10000: '0/40'}
+  reach, +890 m {1000: '40/40', 2000: '31/40', 3000: '20/40', 5000: '8/40', 10000: '0/40'}
+  106.0 km, 40 ended before the cap = 0.377 per km
+fm1_best games 40 ends {'hit': 17, 'cap': 23}
+  after the dash:  worst 427 P10 2168 P50 9201 P90 9203 best 9205
+  +890 m:          worst 1317 P10 3058 P50 10091 P90 10093 best 10095
+  reach, after the dash {1000: '39/40', 2000: '37/40', 3000: '34/40', 5000: '30/40', 10000: '0/40'}
+  reach, +890 m {1000: '40/40', 2000: '39/40', 3000: '36/40', 5000: '32/40', 10000: '23/40'}
+  285.5 km, 17 ended before the cap = 0.060 per km
+same course: new further 33, equal 1, shorter 6
+difference of the medians 7097 m, 95% 4426 to 7737 (paired bootstrap; games at the cap count as the cap)
+fm0_off        games 40 km 107.8 hits 191 = 1.77/km  vs fm0_off: x1.00 (95% 1.00-1.00)  distance p10/50/90 m [1000, 2104, 5023] {'barrier': 134, 'spikes': 40, 'flamer': 19, 'saw': 2, 'fence': 4}
+fm1_best       games 40 km 286.1 hits 173 = 0.60/km  vs fm0_off: x0.34 (95% 0.28-0.41)  distance p10/50/90 m [2168, 9201, 9204] {'barrier': 103, 'spikes': 33, 'flamer': 24, 'fence': 9, 'saw': 5, 'ice': 2}

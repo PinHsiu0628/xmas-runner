@@ -1,0 +1,2 @@
+f0_off         games 60 km 60.0 hits 98 = 1.63/km  vs f0_off: x1.00 (95% 1.00-1.00)  distance p10/50/90 m [1000, 1000, 1000] {'barrier': 66, 'spikes': 24, 'flamer': 6, 'ice': 1, 'fence': 4}
+f1_best        games 60 km 60.0 hits 34 = 0.57/km  vs f0_off: x0.35 (95% 0.26-0.45)  distance p10/50/90 m [1000, 1000, 1000] {'spikes': 8, 'barrier': 24, 'saw': 1, 'fence': 1}
