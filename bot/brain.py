@@ -61,6 +61,8 @@ HZ_VLAT = float(os.environ.get('XR_HZ_VLAT', 5.0))       # sideways speed the pl
 HZ_LEAD_K = float(os.environ.get('XR_HZ_LEAD_K', 1.1))   # lead grows by this per second of time between pictures (12/23 bench: best 0.11 s at 0.044 s, 0.16 at 0.09)
 HZ_LEAD_DT0 = 0.09                                         # ...counted from the bench's (~11 pictures a second)
 HZ_LEAD = float(os.environ.get('XR_HZ_LEAD', 0.16))      # steer towards where the plan is this long after lat
+SANTA_OUT = float(os.environ.get('XR_SANTA_OUT', 0.009))     # take this much (road half widths) off his reading outwards
+SANTA_VK = float(os.environ.get('XR_SANTA_VK', 0.012))       # and this many seconds of his sideways speed
 HZ_W = float(os.environ.get('XR_HZ_W', 1000.0))          # cost of a sure hurt
 HZ_POW = float(os.environ.get('XR_HZ_POW', 1.0))         # probability ** HZ_POW before weighing
 HZ_LAM = float(os.environ.get('XR_HZ_LAM', 0.12))        # cost per column moved (grows with time)
@@ -3117,6 +3119,10 @@ class Brain:
 
         # Santa
         seen = False
+        if getattr(self, 'santa_raw_x', None) is not None:
+            # last frame steered from a corrected reading (SANTA_OUT/VK): track from the raw one
+            self.santa.x = self.santa_raw_x
+            self.santa_raw_x = None
         if self.santa.ok:
             sent = sum(dx for (tc, dx) in self.cmds if t - dt - self.lat < tc <= t - self.lat)
             pend = sum(abs(dx) for (tc, dx) in self.cmds if tc > t - self.lat - 0.05)
@@ -3142,6 +3148,19 @@ class Brain:
                     self.santa.x = orc
             if seen:
                 self.sx_hist.append((t, self.santa.x))
+            if seen and (SANTA_OUT or SANTA_VK) and getattr(self, 'santa_oracle', None) is None:
+                # bench-measured reading errors (12/24): he reads a little further out from the
+                # middle than he is, and a little ahead of where he is while moving sideways.
+                # Steer from the corrected place; tracking goes on from the raw one (next step).
+                x_raw = self.santa.x
+                hwb = max(4.0, self.road.hw(self.santa.yfeet))
+                ub = self.road.u_at(x_raw, self.santa.yfeet)
+                xc = x_raw - SANTA_OUT * hwb * float(np.clip(ub / 0.15, -1.0, 1.0))
+                old_x = [p for p in self.sx_hist if 0.06 < t - p[0] < 0.2]
+                if SANTA_VK and old_x:
+                    tp, xp = old_x[-1]
+                    xc -= SANTA_VK * (x_raw - xp) / (t - tp)
+                self.santa.x, self.santa_raw_x = xc, x_raw
             self.sx_hist = [p for p in self.sx_hist if t - p[0] < 2.0]
         if not self.santa.ok and self.state != IDLE:
             self._lose(acts, t, '跟丟角色', reset_scene=False)
