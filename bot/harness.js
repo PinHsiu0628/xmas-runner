@@ -262,13 +262,7 @@ function grab(now) {
   // sx: where Santa's body centre really is in this picture (for the bench's aim report only)
   const sxTrue = scr(W.camera, G.px, 0.9, 0, fw, fh)[0];
   // where ice blocks are in the picture (testbench.py ice_as_app: seen as obstacles, as in the App)
-  const ice = [];
-  for (const o of XR.ent.obstacles) {
-    const z = o.d - G.dist;
-    if (o.kind !== 'ice' || !o.alive || z < -8 || z > 90) continue;
-    const w2 = o.hw / 0.85, a = scr(W.camera, o.x - w2, 0, -z, fw, fh), b = scr(W.camera, o.x + w2, 0, -z, fw, fh), c = scr(W.camera, o.x, w2 * 1.3, -z, fw, fh), e = scr(W.camera, o.x, 0, -z + 1.2, fw, fh);
-    ice.push([a[0], c[1], b[0], e[1]].map((v) => Math.round(v)));
-  }
+  const ice = iceBoxes(W.camera, fw, fh);
   // the hazard answer for this picture, to measure the hazard network while it plays (bench only)
   let hzHex = '';
   if (G.state === 'playing') {
@@ -487,6 +481,16 @@ function scr(camera, x, y, z, fw_, fh_) {
   _hp.set(x, y, z).project(camera);
   return [((_hp.x + 1) / 2) * fw_, ((1 - _hp.y) / 2) * fh_];
 }
+function iceBoxes(camera, fw_, fh_) {
+  const ice = [];
+  for (const o of XR.ent.obstacles) {
+    const z = o.d - G.dist;
+    if (o.kind !== 'ice' || !o.alive || z < -8 || z > 90) continue;
+    const w2 = o.hw / 0.85, a = scr(camera, o.x - w2, 0, -z, fw_, fh_), b = scr(camera, o.x + w2, 0, -z, fw_, fh_), c = scr(camera, o.x, w2 * 1.3, -z, fw_, fh_), e = scr(camera, o.x, 0, -z + 1.2, fw_, fh_);
+    ice.push([a[0], c[1], b[0], e[1]].map((v) => Math.round(v)));
+  }
+  return ice;
+}
 function newRun() {
   hazSeq = Math.floor(Math.random() * 2 ** 31); hazIdx = 0;
   // half the runs go far: past ~8 km the obstacles come thickest, and that is where the AI
@@ -645,7 +649,7 @@ function hazCapture(camera) {
   const n = fw * fh * 4, body = new Uint8Array(n + 2 * HK * HJ);
   body.set(img.data, 0); body.set(L.Hm, n); body.set(L.Qm, n + HK * HJ);
   const p = fetch(`/hz/sample?w=${fw}&h=${fh}&seq=${hazSeq}&i=${hazIdx}&k=${HK}&j=${HJ}`,
-    { method: 'POST', body, headers: { 'X-Meta': JSON.stringify(L.meta) } })
+    { method: 'POST', body, headers: { 'X-Meta': JSON.stringify(L.meta), 'X-Ice': JSON.stringify(iceBoxes(camera, fw, fh)) } })
     .then((r) => r.json()).catch(() => null);
   hazPending.push(p);
   hazIdx++;

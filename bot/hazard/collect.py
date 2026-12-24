@@ -103,6 +103,10 @@ class Store:
                 maps = self._segment([it['rgb'] for it in g])
                 with self.lock:
                     for it, m in zip(g, maps):
+                        h_, w_ = it['rgb'].shape[:2]
+                        for x0, y0, x1, y1 in it.get('ice') or ():     # the App's ice is read right, ours not: testbench.ice_as_app
+                            r = np.s_[max(0, int(y0 * MH / h_)):max(0, int(y1 * MH / h_) + 1), max(0, int(x0 * MW / w_)):max(0, int(x1 * MW / w_) + 1)]
+                            m[0][r] = np.minimum(255, m[0][r].astype(int) + m[1][r]).astype(np.uint8); m[1][r] = 0
                         self.buf['maps'].append(m)
                         self.buf['H'].append(it['H'])
                         self.buf['Q'].append(it['Q'])
@@ -187,7 +191,7 @@ class Handler(SimpleHTTPRequestHandler):
             rgb = a[:w * h * 4].reshape(h, w, 4)[..., :3].copy()
             g = a[w * h * 4:]
             STORE.q.put({'rgb': rgb, 'H': g[:K * J].reshape(K, J).copy(), 'Q': g[K * J:].reshape(K, J).copy(),
-                         'seq': int(q['seq'][0]), 'idx': int(q['i'][0]), 'meta': self.headers.get('X-Meta', '{}')})
+                         'seq': int(q['seq'][0]), 'idx': int(q['i'][0]), 'meta': self.headers.get('X-Meta', '{}'), 'ice': json.loads(self.headers.get('X-Ice') or '[]')})
             STORE.n_in += 1
             return self._json({'ok': True})
         if u.path in ('/bot/reset', '/bot/telemetry', '/bot/hit'):

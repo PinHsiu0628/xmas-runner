@@ -24,6 +24,10 @@ MIX_APP = [('haz=1&show=0&skin=orig&xtra=1&app=1&fence=0.5', PS),
            ('haz=1&show=0&skin=orig&xtra=1&app=1&fence=0.2', PS),
            ('haz=1&show=0&skin=rand&xtra=1&app=1&fence=0.4', PS)]
 
+# --mix real: courses built from the pieces measured in the App (js/course.js), at the App's skating speed and spacing
+MIX_REAL = [('haz=1&show=0&skin=orig&xtra=1&app=1&course=real&vary=1&cfg=RUNUP:30', PS),
+            ('haz=1&show=0&skin=rand&xtra=1&app=1&course=real&vary=1&cfg=RUNUP:30', PS)]
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -34,7 +38,7 @@ def main():
     ap.add_argument('--collectors', type=int, default=1, help='one Python process handles ~150 pictures/s: run several')
     ap.add_argument('--seg', default=os.path.join(BOT, 'vision', 'seg.pt'))
     ap.add_argument('--shard', type=int, default=4000)
-    ap.add_argument('--mix', default='default', choices=['default', 'app'])
+    ap.add_argument('--mix', default='default', choices=['default', 'app', 'real'])
     ap.add_argument('--logs', default=None, help='folder for the logs (default: next to --out)')
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
@@ -47,7 +51,7 @@ def main():
     time.sleep(10)
     hl = []
     for i in range(a.windows):
-        mix = MIX_APP if a.mix == 'app' else MIX
+        mix = {'app': MIX_APP, 'real': MIX_REAL}.get(a.mix, MIX)
         q, sizes = mix[i % len(mix)]
         port = a.port + (i % a.collectors)
         hl.append(subprocess.Popen([py, os.path.join(BOT, 'headless.py'), '--port', str(port), '--minutes', str(a.minutes),
