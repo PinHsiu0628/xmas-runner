@@ -1,0 +1,15 @@
+spikes  9 obstacles | danger starts -0.093 ends +0.243 s | middle +0.075, sd between obstacles 0.052 | not seen on 0% of pictures | speed 23 m/s
+wall    16 obstacles | danger starts -0.089 ends +0.264 s | middle +0.088, sd between obstacles 0.025 | not seen on 0% of pictures | speed 23 m/s
+fence   7 obstacles | danger starts -0.110 ends +0.241 s | middle +0.066, sd between obstacles 0.034 | not seen on 0% of pictures | speed 23 m/s
+== XR_HZ2_TMAX=0
+spikes  9 obstacles | danger starts -0.077 ends +0.190 s | middle +0.057, sd between obstacles 0.043 | not seen on 3% of
+wall    16 obstacles | danger starts -0.059 ends +0.235 s | middle +0.082, sd between obstacles 0.031 | not seen on 0% o
+fence   7 obstacles | danger starts -0.078 ends +0.188 s | middle +0.056, sd between obstacles 0.047 | not seen on 0% of
+== XR_GEO=0
+spikes  9 obstacles | danger starts -0.092 ends +0.189 s | middle +0.030, sd between obstacles 0.074 | not seen on 5% of
+wall    16 obstacles | danger starts -0.065 ends +0.184 s | middle +0.065, sd between obstacles 0.038 | not seen on 1% o
+fence   7 obstacles | danger starts -0.061 ends +0.205 s | middle +0.071, sd between obstacles 0.021 | not seen on 0% of
+== XR_HZ2_TMAX=0 XR_GEO=0
+spikes  9 obstacles | danger starts -0.074 ends +0.122 s | middle +0.019, sd between obstacles 0.063 | not seen on 7% of
+wall    16 obstacles | danger starts -0.042 ends +0.122 s | middle +0.047, sd between obstacles 0.038 | not seen on 1% o
+fence   7 obstacles | danger starts -0.035 ends +0.156 s | middle +0.060, sd between obstacles 0.030 | not seen on 0% of

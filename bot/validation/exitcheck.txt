@@ -1,8 +1,8 @@
-game              old                    off2                   new                   
-20261222-021237   4/50 pictures (8%)     4/50 pictures (8%)     4/50 pictures (8%)    
-20261222-021323   1/43 pictures (2%)     0/43 pictures (0%)     2/43 pictures (5%)    
-20261222-050824   2/54 pictures (4%)     1/54 pictures (2%)     1/54 pictures (2%)    
-20261222-224349   1/57 pictures (2%)     2/57 pictures (4%)     4/57 pictures (7%)    
-20261223-003605   4/14 pictures (29%)    5/14 pictures (36%)    4/14 pictures (29%)   
-20261223-012326   5/12 pictures (42%)    5/12 pictures (42%)    5/12 pictures (42%)   
-all               17/230 (7.4%)          17/230 (7.4%)          20/230 (8.7%)         
+game              off2                   shield                 tm0                    slim                  
+20261222-021237   4/50 pictures (8%)     4/50 pictures (8%)     4/50 pictures (8%)     4/50 pictures (8%)    
+20261222-021323   0/43 pictures (0%)     2/43 pictures (5%)     0/43 pictures (0%)     0/43 pictures (0%)    
+20261222-050824   1/54 pictures (2%)     1/54 pictures (2%)     1/54 pictures (2%)     2/54 pictures (4%)    
+20261222-224349   2/57 pictures (4%)     4/57 pictures (7%)     1/57 pictures (2%)     0/57 pictures (0%)    
+20261223-003605   5/14 pictures (36%)    4/14 pictures (29%)    4/14 pictures (29%)    5/14 pictures (36%)   
+20261223-012326   5/12 pictures (42%)    5/12 pictures (42%)    5/12 pictures (42%)    5/12 pictures (42%)   
+all               17/230 (7.4%)          20/230 (8.7%)          15/230 (6.5%)          16/230 (7.0%)         

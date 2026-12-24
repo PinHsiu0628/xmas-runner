@@ -1,0 +1,19 @@
+20261222-050824 hit 14.75, turned away 0.22 s before; gap is u > 0.53
+   picture -0.25 s: he was at +0.58, wished +0.66 | old +0.68 off2 +0.68 new +0.68 shield +0.68 tm0 +0.68 slim +0.68
+   picture -0.22 s: he was at +0.59, wished +0.12 | old +0.66 off2 +0.67 new +0.70 shield +0.70 tm0 +0.70 slim +0.70
+20261222-050824 hit 17.06, turned away 0.06 s before; gap is u < -0.50
+   picture -0.09 s: he was at -0.70, wished -0.53 | old -0.66 off2 -0.70 new -0.70 shield -0.70 tm0 -0.70 slim -0.68
+   picture -0.06 s: he was at -0.71, wished -0.23 | old -0.56 off2 -0.70 new -0.71 shield -0.71 tm0 -0.69 slim -0.67
+20261222-224349 hit 16.96, turned away 0.13 s before; gap is u > 0.53
+   picture -0.16 s: he was at +0.63, wished +0.54 | old +0.66 off2 +0.72 new +0.71 shield +0.71 tm0 +0.69 slim +0.69
+   picture -0.13 s: he was at +0.64, wished +0.39 | old +0.63 off2 +0.67 new +0.69 shield +0.69 tm0 +0.67 slim +0.69
+20261222-224349 hit 18.74, turned away 0.07 s before; gap is u < -0.50
+   picture -0.11 s: he was at -0.65, wished -0.52 | old -0.62 off2 -0.72 new -0.71 shield -0.71 tm0 -0.71 slim -0.71
+   picture -0.07 s: he was at -0.62, wished -0.33 | old -0.43 off2 -0.68 new -0.68 shield -0.68 tm0 -0.68 slim -0.68
+20261223-003605 hit 19.49, turned away 0.16 s before; gap is u > 0.53
+   picture -0.19 s: he was at +0.76, wished +0.77 | old +0.75 off2 +0.78 new +0.78 shield +0.78 tm0 +0.78 slim +0.78
+   picture -0.16 s: he was at +0.77, wished -0.00 | old +0.78 off2 +0.78 new +0.78 shield +0.78 tm0 +0.78 slim +0.78
+20261223-012326 hit 17.28, turned away 0.21 s before; gap is u > 0.53
+   picture -0.25 s: he was at +0.86, wished +0.82 | old +0.68 off2 +0.68 new +0.66 shield +0.66 tm0 +0.64 slim +0.64
+   picture -0.21 s: he was at +0.86, wished +0.43 | old +0.68 off2 +0.68 new +0.68 shield +0.68 tm0 +0.68 slim +0.68
+stays in the gap at the deciding picture: {'old': '5 of 6', 'off2': '6 of 6', 'new': '6 of 6', 'shield': '6 of 6', 'tm0': '6 of 6', 'slim': '6 of 6'}
