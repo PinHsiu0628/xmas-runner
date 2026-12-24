@@ -63,6 +63,7 @@ HZ_LEAD_DT0 = 0.09                                         # ...counted from the
 HZ_LEAD = float(os.environ.get('XR_HZ_LEAD', 0.16))      # steer towards where the plan is this long after lat
 SANTA_OUT = float(os.environ.get('XR_SANTA_OUT', 0.009))     # take this much (road half widths) off his reading outwards
 SANTA_VK = float(os.environ.get('XR_SANTA_VK', 0.012))       # and this many seconds of his sideways speed
+SANTA_ERR = float(os.environ.get('XR_SANTA_ERR', 0))          # test bench: extra reading error, std in road half widths (the App: ~0.06 in all)
 HZ_W = float(os.environ.get('XR_HZ_W', 1000.0))          # cost of a sure hurt
 HZ_POW = float(os.environ.get('XR_HZ_POW', 1.0))         # probability ** HZ_POW before weighing
 HZ_LAM = float(os.environ.get('XR_HZ_LAM', 0.12))        # cost per column moved (grows with time)
@@ -146,6 +147,10 @@ HZ2_VLAT = float(os.environ.get('XR_HZ2_VLAT', 3.5))
 # this much: two nearly equal ways must not make him swing from side to side frame after frame
 HZ2_SWITCH = float(os.environ.get('XR_HZ2_SWITCH', 60.0))
 HZ2_BIG = 1e5
+# a move of d columns in 0.05 s costs this * d^2: with a high top speed allowed (HZ2_VLAT) the plan would
+# wait on the far side and dash at the last moment; this makes it drift towards the next way out early,
+# and keeps the dash for when nothing else is left. 0 = off
+HZ2_ACC = float(os.environ.get('XR_HZ2_ACC', 0))
 # planned moments: HZ2_DT1 apart for the first HZ2_T1 s after the commands arrive, then 0.1 s
 # how far out his body centre can get before anything is learned. It was 1.22: the plan then went
 # round the outside of walls that reach the road side, where he cannot go, and he ran into them
@@ -1242,6 +1247,7 @@ class Brain:
         self.gain = 1.0
         self.lat = 0.10
         self.lat_known = False
+        self.santa_raw_x = None
         # how far out Santa can go, per side (0 = left, 1 = right): soft = known to be fine,
         # hard = where the game stops him (learnt when he gets stuck), seen = furthest seen
         self.soft = [0.8, 0.8]
@@ -2591,7 +2597,7 @@ class Brain:
         return target, danger
 
     @staticmethod
-    def _dp_hz(cost, sweep_hz, lam, kmax):
+    def _dp_hz(cost, sweep_hz, lam, kmax, mu=None):
         """The planner's dynamic programme: the cheapest way through steps 0..n-1, moving at most
         kmax[k] columns from step k to k + 1. A move pays lam per column and the lesser of the two
         steps' danger it passes through on the way. Returns (cost to go from each column at step
@@ -2606,7 +2612,7 @@ class Brain:
             hzk = np.minimum(sweep_hz[k], sweep_hz[k + 1])
             R = np.zeros(nc, np.float64)
             for d in range(1, int(kmax[k]) + 1):
-                pen = lam * d
+                pen = lam * d + (0.0 if mu is None else mu[k] * d * d)
                 if d >= 2:
                     np.maximum(R[:nc - d + 1], hzk[d - 1:], out=R[:nc - d + 1])
                 ex = R[:nc - d]
@@ -2643,7 +2649,7 @@ class Brain:
         return Bv
 
     @staticmethod
-    def _route_cost(route, cost, sweep_hz, lam, kmax):
+    def _route_cost(route, cost, sweep_hz, lam, kmax, mu=None):
         """what _dp_hz charges for a given way (inf if it moves faster than kmax allows)"""
         tot = 0.0
         for k, c in enumerate(route):
@@ -2652,7 +2658,7 @@ class Brain:
                 d = abs(route[k + 1] - c)
                 if d > kmax[k]:
                     return float('inf')
-                tot += lam * d
+                tot += lam * d + (0.0 if mu is None else mu[k] * d * d)
                 if d >= 2:
                     lo, hi = sorted((c, route[k + 1]))
                     tot += float(np.minimum(sweep_hz[k], sweep_hz[k + 1])[lo + 1:hi].max())
@@ -2793,14 +2799,15 @@ class Brain:
                 cost = cost + HZ2_BIG * forb
                 sweep = sweep0 + HZ2_BIG * forb
             self.dbg_corridor = round(worst, 3)
-        Jv, pol = self._dp_hz(cost, sweep, lam, kmax)
+        mu = HZ2_ACC * 0.05 / np.diff(st) if HZ2_ACC > 0 else None     # quick moves cost more than slow ones
+        Jv, pol = self._dp_hz(cost, sweep, lam, kmax, mu)
         path = [c]
         for k in range(n - 1):
             path.append(int(pol[k][path[-1]]))
         # 3. keep the last way unless the new one is clearly cheaper
         self.dbg_kept = False
         if prev_route is not None and len(prev_route) == n and prev_route != path:
-            cp_ = self._route_cost(prev_route, cost, sweep, lam, kmax)
+            cp_ = self._route_cost(prev_route, cost, sweep, lam, kmax, mu)
             if cp_ <= Jv[c] + HZ2_SWITCH:
                 path = prev_route
                 self.dbg_kept = True
@@ -3180,6 +3187,12 @@ class Brain:
                     self.santa.x = orc
             if seen:
                 self.sx_hist.append((t, self.santa.x))
+            if seen and SANTA_ERR and self.state == PLAY:
+                # test bench only: read him as badly as in the real App (slow wander + jitter)
+                z = getattr(self, 'err_z', 0.0) * math.exp(-dt / 0.4)
+                self.santa_raw_x = self.santa.x
+                self.err_z = z + math.sqrt(1 - math.exp(-dt / 0.2)) * float(np.random.normal())
+                self.santa.x += SANTA_ERR * (0.8 * self.err_z + 0.6 * float(np.random.normal())) * max(4.0, self.road.hw(self.santa.yfeet))
             if seen and (SANTA_OUT or SANTA_VK) and getattr(self, 'santa_oracle', None) is None:
                 # bench-measured reading errors (12/24): he reads a little further out from the
                 # middle than he is, and a little ahead of where he is while moving sideways.
@@ -3192,7 +3205,9 @@ class Brain:
                 if SANTA_VK and old_x:
                     tp, xp = old_x[-1]
                     xc -= SANTA_VK * (x_raw - xp) / (t - tp)
-                self.santa.x, self.santa_raw_x = xc, x_raw
+                self.santa.x = xc
+                if self.santa_raw_x is None or not SANTA_ERR:
+                    self.santa_raw_x = x_raw
             self.sx_hist = [p for p in self.sx_hist if t - p[0] < 2.0]
         if not self.santa.ok and self.state != IDLE:
             self._lose(acts, t, '跟丟角色', reset_scene=False)

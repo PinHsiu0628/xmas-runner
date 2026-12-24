@@ -126,6 +126,7 @@ class Bench:
             self.cur.update(dist=d.get('dist', self.cur['dist']), hits=d.get('hits', self.cur['hits']),
                             reason=d.get('reason', ''), secs=round(time.time() - self.cur['start'], 1))
             self.runs.append(self.cur)
+            self.claim = None
             r = self.cur
             log(f"第 {len(self.runs)} 局結束：{r['dist']:.0f} 公尺，被撞 {r['hits']} 次，吃電池 {r.get('cans', 0)}，"
                 f"原因 {r.get('reason', '')}，記憶 {len(self.brain.mem.L)} 筆")
@@ -485,10 +486,13 @@ def next_game():
     g = os.environ.get('XR_GAMES')
     if not g:
         return {}
+    if getattr(BENCH, 'claim', None):          # the page was loaded again before that game ended
+        return {'game': BENCH.claim}
     d, n = g.rsplit(':', 1)
     for i in range(1, int(n) + 1):
         try:
             os.close(os.open(os.path.join(d, str(i)), os.O_CREAT | os.O_EXCL))
+            BENCH.claim = i
             return {'game': i}
         except FileExistsError:
             pass

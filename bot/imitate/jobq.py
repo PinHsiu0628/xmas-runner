@@ -22,7 +22,7 @@ def work():
         js = sorted(glob.glob(os.path.join(Q, 'todo', '*.json')))
         if not js: time.sleep(5); continue
         try: j = json.load(open(js[0]))
-        except ValueError: time.sleep(1); continue
+        except (ValueError, OSError): time.sleep(1); continue
         out = os.path.join(BENCH, j['name'] + '.json')
         if not os.path.exists(out):
             log('start', j['name'])
@@ -34,7 +34,8 @@ def work():
                 for e in j['env']: cmd += ['--env', e]
                 r = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace')
                 log('end', j['name'], (r.stdout.strip().splitlines() or [r.stderr[-400:]])[-1][:600])
-        os.replace(js[0], os.path.join(Q, 'done', os.path.basename(js[0])))
+        try: os.replace(js[0], os.path.join(Q, 'done', os.path.basename(js[0])))
+        except FileNotFoundError: pass      # taken off the list while it ran
 if __name__ == '__main__':
     c = sys.argv[1]
     if c == 'add': add(*sys.argv[2:])

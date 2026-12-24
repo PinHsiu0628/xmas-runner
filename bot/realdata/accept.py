@@ -38,13 +38,16 @@ def main():
             time.sleep(.5)
         port, q, lf = w[0], w[4], w[5]
         w[2] = subprocess.Popen([sys.executable, 'headless.py', '--port', str(port), '--minutes', str(a.max_min), '--width', '440', '--height', '956', '--query', q], cwd=BOT, env=env, stdout=lf, stderr=subprocess.STDOUT)
-    t0 = time.time()
+    t0 = time.time(); seen = [0, t0]
     while time.time() - t0 < a.max_min * 60:
         time.sleep(3)
         for k, w in enumerate(W):
             s = get(w[0]) if w[2].poll() is None else None
             if s: w[3] = s
         if sum(len(w[3]['runs']) for w in W if w[3]) >= a.games: break
+        fr = sum(w[3]['frames'] for w in W if w[3])
+        if fr != seen[0]: seen = [fr, time.time()]
+        elif time.time() - seen[1] > 90 and fr: print('WARNING: no pictures for 90 s', flush=True); break
         if all(w[2].poll() is not None for w in W): break
     for w in W: stop(w)
     runs = [r for k, w in enumerate(W) if w[3] for r in w[3]['runs']]; runs.sort(key=lambda r: r.get('game') or 0)

@@ -29,7 +29,7 @@ def pts(n):
     return np.sort([float(x.strip(',')) for x in o.split()])
 def imitation(n, brain):
     """what the imitation network wants, picture by picture (its own replay)"""
-    d = apptest.collect_cached(os.path.join(BOT, 'recordings', n), brain, {'XR_IMIT': '1'}); os.environ.pop('XR_IMIT', None)
+    d = apptest.collect_cached(os.path.join(BOT, 'recordings', n), brain, {'XR_IMIT': '1', 'XR_IMIT_PT': os.path.join(BOT, 'imitate', 'imit2_full.pt')}); os.environ.pop('XR_IMIT', None)    # the model those games were played with
     return {r['v']: r.get('tu') for r in d['rows']}
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('game'); ap.add_argument('t0', type=float); ap.add_argument('t1', type=float)
