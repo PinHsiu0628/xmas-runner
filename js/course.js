@@ -20,6 +20,9 @@
   const VARY = +(P.get('vary') || 0), FIRST = P.get('piece');
   const unit = (x0, x1, d, n, add) => { const w = (x1 - x0) / n; for (let i = 0; i < n; i++) add(x0 + i * w, x0 + (i + 1) * w, d); };
   // obstacle parts stand side by side, each hurts on its own (as in the App: two at once = -36 -36)
+  // Moving parts as measured in the App (realdata/sawspeed.py, flamespeed.py): a saw starts near the middle when
+  // it comes into view and slides outwards at 0.2 or 0.4 u/s; a burner lights up lying across the road and turns
+  // one way at about 1.1 rad/s, so it lies along the road when Santa gets there. START: how far ahead they begin.
   function put(o, d0, mir, sq, dx) {
     let [kind, m, u0, u1] = o;
     if (mir) [u0, u1] = [-u1, -u0];
@@ -34,8 +37,15 @@
     else if (kind === 'ice') {
       const obj = md.iceRock(w); obj.position.set(x, 0, -d); XR.world.world.add(obj);
       E.obstacles.push({ kind: 'ice', obj, x, d, hw: w / 2 * 0.85, hd: 0.7, alive: true, colors: [0x9fd8ff, 0xffffff, 0x5ab0f0] });
-    } else if (kind === 'flame') E.addFlamer(U.clamp(x, -4.4, 4.4), d, U.rand(2.3, 2.9), U.sign() * U.rand(1.6, 2.4), Math.random() * 6.28);
-    else if (kind === 'saw') E.addSaw(d, -5.6, 5.6, U.rand(2.2, 3.2), Math.random() * 6.28);
+    } else if (kind === 'flame') {
+      E.addFlamer(U.clamp(x, -5, 5), d, U.rand(4, 4.8), (mir ? 1 : -1) * U.rand(1, 1.25), (mir ? 5 : 175) * Math.PI / 180);
+      E.obstacles[E.obstacles.length - 1].START = 43;
+    }
+    else if (kind === 'saw') {
+      E.addSaw(d, -5.6, 5.6, 1, 0);
+      const s = E.obstacles[E.obstacles.length - 1], edge = Math.abs(x) > 0.7 * UX;
+      s.START = 56; s.x0 = edge ? x : U.rand(-0.03, 0.03) * UX; s.v = edge ? 0 : (x - s.x0) / 1.2;
+    }
     else E.addPickup(kind, U.clamp(x, -5.2, 5.2), d);
     for (let i = n0; i < E.obstacles.length; i++) { E.obstacles[i].dmg = C.DMG; if (E.obstacles[i].fireDmg) E.obstacles[i].fireDmg = C.DMG; }
   }

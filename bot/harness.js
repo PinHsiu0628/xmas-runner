@@ -346,7 +346,7 @@ function labelPass(scene, camera, w, h) {
   // flames are particles: label the jets as a chain of balls along their real path
   let nf = 0;
   for (const ob of E.obstacles) {
-    if (!ob.alive || ob.kind !== 'flamer') continue;
+    if (!ob.alive || ob.kind !== 'flamer' || (ob.START && ob.t0 === undefined)) continue;
     const ahead = ob.d - G.dist;
     if (ahead < -6 || ahead > 70) continue;
     const R1 = 0.7 + ob.L;
@@ -540,7 +540,7 @@ function hazLabels(camera, fw_, fh_) {
         if (!body) continue;
         let lo = 1e9, hi = -1e9;
         for (const dt_ of [-0.05, 0, 0.05]) {
-          const x = o.cx + Math.sin(((G.time + tau + dt_) * 2 * Math.PI) / o.period + o.phase) * o.amp;
+          const x = o.cx + o.at(G.time + tau + dt_);
           lo = Math.min(lo, x); hi = Math.max(hi, x);
         }
         both(lo - o.hw - C.PH, hi + o.hw + C.PH);
@@ -548,7 +548,7 @@ function hazLabels(camera, fw_, fh_) {
         if (body) both(o.x - o.hw - C.PH, o.x + o.hw + C.PH);
         const R1 = 0.7 + o.L, th = 0.3;
         for (const dt_ of [-0.05, 0, 0.05]) {
-          const ang = o.ang + o.omega * (tau + dt_);
+          const ang = o.angAt(tau + dt_);
           for (const sg of [-1, 1]) for (let p = 0; p <= 8; p++) {
             const r = 0.9 + ((R1 - 0.9) * p) / 8, aa = ang - (o.omega * (r - 0.7)) / FLAME_V;
             const fx = o.x + sg * r * Math.cos(aa), fd = o.d + sg * r * Math.sin(aa);

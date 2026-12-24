@@ -17,14 +17,23 @@
     const w = x1 - x0, x = (x0 + x1) / 2;
     E.obstacles.push({ kind: 'spikes', obj: place(md.spikes(w), x, d), x, d, hw: w / 2 - 0.1, hd: 0.6, dmg: 8, alive: true, colors: [0xd8f3ff, 0xffffff, 0x9fd8ff] });
   };
+  // Seconds an obstacle with START has been moving at game time t (negative: not yet, by the present speed).
+  const since = (o, t) => (o.t0 !== undefined ? t - o.t0 : t - XR.game.time - (o.d - XR.game.dist - o.START) / Math.max(1, XR.game.speed));
+  const begin = (o, t) => { if (o.START && o.t0 === undefined && o.d - XR.game.dist <= o.START) o.t0 = t; };
   E.addSaw = function (d, xmin, xmax, period, phase) {
     const cx = (xmin + xmax) / 2;
     const o = {
       kind: 'saw', obj: place(md.saw(xmax - xmin + 1.8), cx, d), x: cx, d, hw: 0.8, hd: 0.3, dmg: 12, alive: true,
       colors: [0xc9d0d8, 0x8a929c, 0xffaa33], cx, amp: (xmax - xmin) / 2, period, phase,
     };
+    o.at = function (t) {                              // offset from cx at game time t
+      if (!this.START) return Math.sin((t * 2 * Math.PI) / this.period + this.phase) * this.amp;
+      let u = this.x0 + this.v * Math.max(0, since(this, t)); const A = this.amp;
+      if (u > A) u = 2 * A - u; else if (u < -A) u = -2 * A - u;
+      return u;
+    };
     o.update = function (dt, t, near) {
-      const off = Math.sin((t * 2 * Math.PI) / this.period + this.phase) * this.amp;
+      begin(this, t); const off = this.at(t);
       this.x = this.cx + off;
       this.obj.userData.cart.position.x = off;
       this.obj.userData.blade.rotation.z += dt * 15;
@@ -41,8 +50,12 @@
   E.addFlamer = function (x, d, L, omega, ang) {
     const o = { kind: 'flamer', obj: place(md.flamer(), x, d), x, d, hw: 0.42, hd: 0.42, dmg: 10, fireDmg: 7, alive: true,
       colors: [0xc92a1c, 0x3a3f47, 0xffaa33], L, omega, ang, fire: true };
+    o.angAt = function (tau) {                         // angle tau seconds from now
+      if (!this.START || this.t0 !== undefined) return this.ang + this.omega * tau;
+      return this.ang + this.omega * Math.max(0, since(this, XR.game.time + tau));
+    };
     o.update = function (dt, t, near) {
-      this.ang += this.omega * dt;
+      begin(this, t); if (this.START && this.t0 === undefined) near = false; else this.ang += this.omega * dt;
       this.obj.rotation.y = this.ang;
       this.obj.userData.warn.material.opacity = 0.7 + 0.25 * Math.sin(t * 31);
       if (!near) return;
