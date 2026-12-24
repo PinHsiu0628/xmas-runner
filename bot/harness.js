@@ -34,10 +34,12 @@ if (STEP) {   // the game's own timers and chance follow the game's clock too
   const st0 = window.setTimeout.bind(window);
   window.setTimeout = (f, ms, ...a) => (ms >= 60 ? (stepTimers.push({ at: fakeNow + ms, f: () => f(...a) }), 0) : st0(f, ms, ...a));
 }
-let stepRnd = null;   // the clock's own numbers
+let stepRnd = null, lagRnd = null;   // the clock's own numbers, and the delay's
 function stepSeed(n) {
   let b = (n * 104729 + 7) >>> 0;
   stepRnd = () => { b = (Math.imul(b, 1664525) + 1013904223) >>> 0; return (b >>> 8) / 16777216; };
+  let c = (n * 15485863 + 11) >>> 0;
+  lagRnd = () => { c = (Math.imul(c, 1664525) + 1013904223) >>> 0; return (c >>> 8) / 16777216; };
   let a = (n * 7919 + 12345) >>> 0;
   Math.random = () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), a | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
@@ -62,7 +64,7 @@ if (TICK && !HAZ) {
         run();
       }
       if (stepWait) {
-        const w = stepWait, lag = LAG + LAGJ * (2 * stepRnd() - 1), t0 = fakeNow; stepWait = null;
+        const w = stepWait, lag = LAG + LAGJ * (2 * lagRnd() - 1), t0 = fakeNow; stepWait = null;
         const acts = await w;
         if (acts) stepActs.push({ at: Math.max(t0 + lag, stepActs.length ? stepActs[stepActs.length - 1].at : 0), run: () => apply(acts) });
       } else await new Promise((r) => setTimeout(r, 0));
@@ -713,7 +715,7 @@ function report() {
   } else overSince = 0;
   return fetch('/bot/telemetry', {
     method: 'POST',
-    body: JSON.stringify({ st: G.state, dist: G.dist, en: G.energy, hits, cans: G.cans, gifts: G.gifts, reason: G.overReason, pieces: XR.ent.spawner.names || null, game: games }),
+    body: JSON.stringify({ st: G.state, dist: G.dist, en: G.energy, hits, cans: G.cans, gifts: G.gifts, reason: G.overReason, pieces: XR.ent.spawner.names || null, built: XR.ent.spawner.built || null, course: XR.ent.spawner.plan ? XR.ent.spawner.plan.hash : null, game: games }),
   }).catch(() => {});
 }
 if (!STEP) setInterval(report, 250);

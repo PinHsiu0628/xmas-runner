@@ -72,6 +72,8 @@ def pad_frame(frame):
     return out
 OLD_MEM = os.path.join(HERE, 'memory-testbench.json')
 sys.path.insert(0, HERE)
+if os.environ.get('XR_BRAIN_DIR'):         # an older version of the AI (hist/): its brain.py, everything else as now
+    sys.path.insert(0, os.path.join(HERE, os.environ['XR_BRAIN_DIR']))
 from brain import Brain  # noqa: E402
 
 
@@ -90,6 +92,7 @@ class Bench:
                 mem = json.load(open(src))
             except (OSError, ValueError):
                 mem = None
+        self.mem0 = json.dumps(mem)
         self.brain = Brain(memory=mem, log=log, seg=SEG, haz=HAZ)
         self.runs = []
         self.cur = None
@@ -119,6 +122,7 @@ class Bench:
             if self.cur is None:
                 self.cur = {'start': time.time(), 'dist': 0, 'hits': 0, 'cans': 0}
             self.cur['pieces'] = d.get('pieces')
+            self.cur['built'], self.cur['course'] = d.get('built'), d.get('course')
             self.cur['game'] = d.get('game')
             self.cur.update(dist=d.get('dist', 0), hits=d.get('hits', 0), cans=d.get('cans', 0),
                             energy=d.get('en'), gifts=d.get('gifts', 0))
@@ -480,7 +484,8 @@ class Handler(SimpleHTTPRequestHandler):
             BENCH.save()
             BENCH.cur = None                 # a page loaded again plays its game from the start
             np.random.seed(0)                # the road finder draws at random: the same numbers every game
-            BENCH.brain = Brain(memory=BENCH.brain.export(), log=log, seg=SEG, haz=HAZ)
+            # XR_MEM_FIXED=1: every game starts with the same memory, not with what this worker's earlier games left
+            BENCH.brain = Brain(memory=json.loads(BENCH.mem0) if os.environ.get('XR_MEM_FIXED') == '1' else BENCH.brain.export(), log=log, seg=SEG, haz=HAZ)
             return self._json(dict({'ok': True}, **(next_game() if 'next=1' in u.query else {})))
         self.send_error(404)
 
@@ -545,7 +550,7 @@ def main():
         global SEG
         try:
             from vision.seg import Seg, DEFAULT
-            path = a.nn or DEFAULT
+            path = a.nn or os.environ.get('XR_SEG_PT') or DEFAULT
             if os.path.exists(path):
                 SEG = Seg(path)
                 log(f'用神經網路看畫面：{SEG.path}（{SEG.dev}）')

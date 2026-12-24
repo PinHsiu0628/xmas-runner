@@ -3,10 +3,17 @@ import json, os, sys
 import numpy as np
 K = 26 / 23; RUNUP = 230
 def load(p): return {r['game']: r for r in json.load(open(p))['runs'] if r.get('game')}
+def same(a, b):
+    """Did both meet the same road, as far as both got?  'built' = what the page really put there; older runs only have piece numbers."""
+    if a.get('built') and b.get('built'): return a['course'] == b['course'] and all(x == y for x, y in zip(a['built'], b['built']))
+    return all(x == y for x, y in zip(a.get('pieces') or [], b.get('pieces') or []))
 def main():
     d, names = sys.argv[1], sys.argv[2:]; R = {n: load(os.path.join(d, n + '.json')) for n in names}; b = names[0]; rng = np.random.default_rng(0)
     for n in names:
-        g = sorted(set(R[b]) & set(R[n])); H = np.array([[R[b][i]['hits'], R[n][i]['hits']] for i in g], float); D = np.array([[max(1, (R[q][i]['dist'] - RUNUP) / K / 1000) for q in (b, n)] for i in g])
+        g0 = sorted(set(R[b]) & set(R[n])); g = [i for i in g0 if same(R[b][i], R[n][i])]
+        if len(g) < len(g0): print(f'   {len(g0) - len(g)} of {len(g0)} games left out: not the same road (', [i for i in g0 if i not in g], ')')
+        if not g: continue
+        H = np.array([[R[b][i]['hits'], R[n][i]['hits']] for i in g], float); D = np.array([[max(0.001, (R[q][i]["app_m"] - 890 if "app_m" in R[q][i] else (R[q][i]["dist"] - RUNUP) / K) / 1000) for q in (b, n)] for i in g])
         rate = H.sum(0) / D.sum(0); bs = [(lambda k: (H[k, 1].sum() / D[k, 1].sum()) / max(1e-9, H[k, 0].sum() / D[k, 0].sum()))(rng.integers(0, len(g), len(g))) for _ in range(2000)]
         kinds = {}
         for i in g:

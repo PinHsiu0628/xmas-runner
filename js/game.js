@@ -356,9 +356,11 @@
     // forward motion
     const rush = G.timers.rush > 0;
     G.speed = U.damp(G.speed, C.SPEED * (rush ? C.RUSH_MUL : 1), rush ? 3 : 2, dt); // hits do not slow Santa down
+    if (C.DASH) { if (G.dist < C.DASH) G.speed = C.DASH_V; else if (G.prevDist < C.DASH) { G.speed = C.SPEED; G.dist = C.DASH; } }   // test bench: the App's opening dash
     G.prevDist = G.dist;
     G.dist += G.speed * dt;
-    if (!rush) G.energy -= (G.dist - G.prevDist) / C.DRAIN_M;
+    if (C.DRAIN_S) { if (!C.DASH || G.dist > C.DASH) G.energy -= C.DRAIN_S * dt; }
+    else if (!rush) G.energy -= (G.dist - G.prevDist) / C.DRAIN_M;
 
     E.spawner.update(G.dist);
     E.updateVisuals(dt, G.time, G.dist);

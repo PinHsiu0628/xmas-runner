@@ -1,0 +1,15 @@
+{
+ "name": "selftest",
+ "seed0": 777,
+ "games": 6,
+ "args": "--seed0 777 --games 6",
+ "course_json": "3169eb94fd509ac7794e80eb5a8634ba",
+ "hash": {
+  "1": "87c0fc8aa4c35e5a",
+  "2": "4cc72920506945ab",
+  "3": "a4fc57ba643d1340",
+  "4": "51421a34d2fb187d",
+  "5": "cd7d4db69212a4f5",
+  "6": "4b70bcb145ac8b15"
+ }
+}

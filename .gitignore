@@ -44,3 +44,5 @@ __pycache__/
 /bot/realdata/hud_ocr
 /bot/realdata/objects*.json
 /bot/validation/runs/
+# courses of the tests: made again exactly by realdata/manifest.js; the index with their hashes is kept
+/bot/realdata/manifests/*/[0-9]*.json

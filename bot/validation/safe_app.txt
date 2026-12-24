@@ -1,0 +1,29 @@
+20261222-050824 hit 14.75, turned away 0.22 s before; gap is u > 0.53
+   picture -0.25 s: he was at +0.58, wished +0.66 | old +0.68 final +0.68 safe +0.68
+   picture -0.22 s: he was at +0.59, wished +0.12 | old +0.66 final +0.70 safe +0.70
+20261222-050824 hit 17.06, turned away 0.06 s before; gap is u < -0.50
+   picture -0.09 s: he was at -0.70, wished -0.53 | old -0.66 final -0.70 safe -0.70
+   picture -0.06 s: he was at -0.71, wished -0.23 | old -0.56 final -0.69 safe -0.69
+20261222-224349 hit 16.96, turned away 0.13 s before; gap is u > 0.53
+   picture -0.16 s: he was at +0.63, wished +0.54 | old +0.66 final +0.69 safe +0.69
+   picture -0.13 s: he was at +0.64, wished +0.39 | old +0.63 final +0.67 safe +0.67
+20261222-224349 hit 18.74, turned away 0.07 s before; gap is u < -0.50
+   picture -0.11 s: he was at -0.65, wished -0.52 | old -0.62 final -0.71 safe -0.71
+   picture -0.07 s: he was at -0.62, wished -0.33 | old -0.43 final -0.68 safe -0.68
+20261223-003605 hit 19.49, turned away 0.16 s before; gap is u > 0.53
+   picture -0.19 s: he was at +0.76, wished +0.77 | old +0.75 final +0.78 safe +0.78
+   picture -0.16 s: he was at +0.77, wished -0.00 | old +0.78 final +0.78 safe +0.78
+20261223-012326 hit 17.28, turned away 0.21 s before; gap is u > 0.53
+   picture -0.25 s: he was at +0.86, wished +0.82 | old +0.68 final +0.64 safe +0.64
+   picture -0.21 s: he was at +0.86, wished +0.43 | old +0.68 final +0.68 safe +0.68
+stays in the gap at the deciding picture: {'old': '5 of 6', 'final': '6 of 6', 'safe': '6 of 6'}
+game              final                  safe                  
+20261222-021237   6/52 pictures (12%)    1/52 pictures (2%)    
+20261222-021323   0/80 pictures (0%)     2/80 pictures (2%)    
+20261222-050824   1/58 pictures (2%)     1/58 pictures (2%)    
+20261222-224349   1/57 pictures (2%)     1/57 pictures (2%)    
+20261223-003605   5/15 pictures (33%)    5/15 pictures (33%)   
+20261223-012326   6/13 pictures (46%)    6/13 pictures (46%)   
+all               19/275 (6.9%)          16/275 (5.8%)         
+{"pictures": 840, "p50_ms": 22.7, "p95_ms": 30.1, "max_ms": 36.0, "fps_p50": 44.1, "fps_p95": 33.2}
+state play planned 31.866666666666667 31.866666666666667
