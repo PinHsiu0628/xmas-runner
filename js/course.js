@@ -3,7 +3,7 @@
 // ready-made pieces at random), with the App's rules: 90 battery, every touch costs 36, cans +5,
 // 1.5x skate rush for 5 s, and the last seconds of the opening shield. Test bench only.
 //   &cfg=CSEED:n     which courses (game k of a page is always the same course)          CAP:11300     end a game after this many units (10 km)
-//   &piece=921|974|<index>  start each game with this piece          &vary=1  mirror, squeeze, shift
+//   &piece=921|974|<index>  start each game with this piece (87_174_79: they take turns)          &vary=1  mirror, squeeze, shift
 (function (XR) {
   const P = new URLSearchParams(location.search);
   if (P.get('course') !== 'real') return;
@@ -17,12 +17,14 @@
   // the App's games begin with a dash (to 800 m) and a shield (to ~890 m): here RUNUP units of empty
   // road under the shield, in which the AI finds Santa and calibrates. The score counts from there.
   set({ START_SHIELD: C.RUNUP / C.SPEED });
-  const VARY = +(P.get('vary') || 0), FIRST = P.get('piece');
+  const VARY = +(P.get('vary') || 0), FIRSTS = (P.get('piece') || '').split('_'); let FIRST = FIRSTS[0];
   const unit = (x0, x1, d, n, add) => { const w = (x1 - x0) / n; for (let i = 0; i < n; i++) add(x0 + i * w, x0 + (i + 1) * w, d); };
   // obstacle parts stand side by side, each hurts on its own (as in the App: two at once = -36 -36)
   // the App's shield: a plain gold one that always faces the player
+  // as large (0.21-0.29 half road widths) and as bright as in the App (154509 at 3,893 m); it was 0.14 and brown
+  const GOLD = new THREE.MeshStandardMaterial({ color: 0xffb52a, emissive: 0xb87400, emissiveIntensity: 0.75, roughness: 0.5 });
   const shield0 = md.shield;
-  md.shield = function () { const g = shield0(), sp = g.userData.spin; sp.children[1].visible = false; g.userData = { spin: new THREE.Group() }; return g; };
+  md.shield = function () { const g = shield0(), sp = g.userData.spin; sp.children[1].visible = false; sp.scale.setScalar(1.45); sp.position.y = 1.3; sp.children.forEach((c) => { c.material = GOLD; }); g.userData = { spin: new THREE.Group() }; return g; };
   // What covers the App's road: at each goal a small gift with the metres near the top for about a second, that
   // rises and shrinks away; now and then, with a shield, an animal on an orange ribbon over the right half.
   // None of this game's own ribbons, and a goal brings no battery (App, 154509 at 5,000 m: 54 before and after).
@@ -41,6 +43,13 @@
     idx = G.goalIdx;
     if (t > 12 && G.timers.shield > sh && Math.random() < 0.3) bT = t;
     sh = G.timers.shield;
+    // for the bench's reports: the last shield that came by, taken or missed, and by how much (units)
+    for (const p of E.pickups) if (p.type === 'shield' && Math.abs(p.d - G.dist) < 1.5 || p.type === 'shield' && !p.alive) {
+      if (!p.alive && p.said) continue;
+      const by = p.alive ? Math.max(0, Math.abs(G.px - p.x) - p.r - C.PH) : 0; p.by = Math.min(p.by === undefined ? 99 : p.by, by); p.said = !p.alive;
+      XR.lastShield = [t, p.alive ? 0 : 1, p.by];
+    }
+    if (t < 0.1) XR.lastShield = null; XR.playT = t;
     const a = t - gT, k = Math.max(0, (a - 0.6) / 0.35);
     gift.style.display = a < 0.95 ? '' : 'none';
     gift.style.cssText += `;left:50%;top:${21 - 5 * k}%;transform:translateX(-50%) scale(${1 - 0.6 * k})`;
@@ -115,6 +124,7 @@
     this.rng = () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), a | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
     this.cursor = C.RUNUP + 14; this.archIdx = 0; this.k = 0; this.last = -1; this.names = []; this.ok = new Uint8Array(NX).fill(1); this.redrawn = 0;
     XR.game.timers.shield = C.START_SHIELD;
+    FIRST = FIRSTS[this.games % FIRSTS.length];            // several pieces: they take turns
   };
   sp.update = function (dist) {
     while (this.archIdx * 283 + 283 < dist + C.AHEAD) { this.archIdx++; }

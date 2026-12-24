@@ -163,6 +163,8 @@ HZ2_ACC = float(os.environ.get('XR_HZ2_ACC', 0))
 SHIELD = float(os.environ.get('XR_SHIELD', 0))
 SHIELD_GOLD = float(os.environ.get('XR_SHIELD_GOLD', 0.4))   # least share of the pickup that is gold
 SHIELD_T = float(os.environ.get('XR_SHIELD_T', 3.0))      # seconds it surely lasts (4 on the App's display)
+SHIELD_V = float(os.environ.get('XR_SHIELD_V', 0))        # u/s counted on for the way to a shield (0: as for the rest)
+SHIELD_EARLY = float(os.environ.get('XR_SHIELD_EARLY', 0))  # it hovers, so it looks further away than it is: s it comes earlier than it seems
 # planned moments: HZ2_DT1 apart for the first HZ2_T1 s after the commands arrive, then 0.1 s
 # how far out his body centre can get before anything is learned. It was 1.22: the plan then went
 # round the outside of walls that reach the road side, where he cannot go, and he ran into them
@@ -2719,7 +2721,8 @@ class Brain:
             wu = (cs.max() - cs.min() + 1) * DU
             if len(q) < 6 or not 0.1 < wu < 0.55:
                 continue
-            box = pick[rs.min():rs.max() + 1, cs.min():cs.max() + 1]
+            # with a little around it: the gold bells on a gift have the red of the gift about them
+            box = pick[max(rb + 1, rs.min() - 3):rs.max() + 4, max(0, cs.min() - 4):cs.max() + 5]
             if len(q) < SHIELD_GOLD * box.sum():
                 continue                                 # mostly another colour: a battery, a magnet
             mid = slice(cs.min() + (cs.max() - cs.min()) // 4, cs.max() - (cs.max() - cs.min()) // 4 + 1)
@@ -2746,30 +2749,53 @@ class Brain:
             on = (COL_U >= u0 - 0.02) & (COL_U <= u1 + 0.02) & (cost0[1] < 1e5)
             if not on.any():
                 continue
-            ks = int(np.searchsorted(st, eta - t - self.lat))
-            wall = np.flatnonzero((Hs[:, on].mean(1) > 0.3) & (np.arange(n) >= max(1, ks - 5)))
+            ks = int(np.searchsorted(st, eta - t - self.lat - SHIELD_EARLY))
+            if SHIELD_EARLY > 0 and ks < 1 and eta - t > 0.05:
+                ks = 1                                   # nearly there: no turning away now
+            hw = Hs[:, on].mean(1) > 0.3
+            if SHIELD_EARLY > 0:
+                # a wall behind it begins after a clear moment; the mark of the ice just passed does not
+                wall = np.flatnonzero(hw[1:] & ~hw[:-1]) + 1
+                wall = wall[wall >= max(2, ks - 1)]
+            else:
+                wall = np.flatnonzero(hw & (np.arange(n) >= max(1, ks - 5)))
             if front >= 0.5 and len(wall) and wall[0] <= ks + 3:
                 ks = int(wall[0]) - 1                    # it stands in front of that: he has it by then
-            if ks < 1 or ks > n - 3:
-                continue
-            ke = min(n - 1, int(np.searchsorted(st, st[ks] + SHIELD_T)))
-            tail = cost0.copy()
-            tail[ks:ke + 1] = free[ks:ke + 1]
-            sw = sweep.copy()
-            sw[ks:ke + 1] = 0.0
-            Jt, pt = self._dp_hz(tail[ks:], sw[ks:], lam, kmax[ks:], None if mu is None else mu[ks:])
-            head = cost[:ks + 1].copy()
-            head[ks] = np.where(on, np.minimum(cost0[ks], free[ks]) - free[ks] + Jt, 1e9)
-            Jh, ph = self._dp_hz(head, sweep[:ks + 1], lam, kmax[:ks], None if mu is None else mu[:ks])
-            path = [c]
-            for k in range(ks):
-                path.append(int(ph[k][path[-1]]))
-            if not on[path[-1]]:
-                continue
-            for k in range(n - 1 - ks):
-                path.append(int(pt[k][path[-1]]))
-            if best is None or Jh[c] < best[0]:
-                best = (float(Jh[c]), path)
+            # in time if he can; else a little late or at its edge, which may still touch it: turning back never does
+            ks0, near = ks, (COL_U >= u0 - 0.08) & (COL_U <= u1 + 0.08) & (cost0[1] < 1e5)
+            for late in ((0, 1, 2) if SHIELD_EARLY > 0 else (0,)):
+                ks = ks0 + late
+                if late:
+                    on = near
+                if ks < 1 or ks > n - 3:
+                    continue
+                ke = min(n - 1, int(np.searchsorted(st, st[ks] + SHIELD_T)))
+                tail = cost0.copy()
+                tail[ks:ke + 1] = free[ks:ke + 1]
+                sw = sweep.copy()
+                sw[ks:ke + 1] = 0.0
+                Jt, pt = self._dp_hz(tail[ks:], sw[ks:], lam, kmax[ks:], None if mu is None else mu[ks:])
+                head = cost[:ks + 1].copy()
+                head[ks] = np.where(on, np.minimum(cost0[ks], free[ks]) - free[ks] + Jt, 1e9)
+                # a shield missed by a hair costs the wall pair behind it: go early enough to have it at an
+                # ordinary speed too, unless that way is much more dangerous
+                m_ = None if mu is None else mu[:ks]
+                Jh, ph = self._dp_hz(head, sweep[:ks + 1], lam, kmax[:ks], m_)
+                if 0 < SHIELD_V < HZ2_VLAT:
+                    km = np.maximum(1, np.floor(kmax[:ks] * (SHIELD_V / HZ2_VLAT) + 0.5)).astype(int)
+                    J2, p2 = self._dp_hz(head, sweep[:ks + 1], lam, km, m_)
+                    if J2[c] < Jh[c] + 0.5 * HZ_W:
+                        Jh, ph = J2, p2
+                path = [c]
+                for k in range(ks):
+                    path.append(int(ph[k][path[-1]]))
+                if not on[path[-1]]:
+                    continue
+                for k in range(n - 1 - ks):
+                    path.append(int(pt[k][path[-1]]))
+                if best is None or Jh[c] < best[0]:
+                    best = (float(Jh[c]), path)
+                break
         return best
 
     def _plan_hz2(self, t, energy, c_now, hz):
@@ -2935,7 +2961,7 @@ class Brain:
                     path = sh[1]
                 self.dbg_shield = (round(sh[0], 1), round(other, 1), path is sh[1])
             if os.environ.get('XR_SHIELD_LOG') and self.shields:
-                print('SH %.2f u%+.2f' % (t, COL_U[c]), [[round(e[0] - t, 2)] + [round(x, 2) for x in e[1:3]] + [e[3], round(e[5], 1), round(e[8], 1)] for e in self.shields], self.dbg_shield, flush=True)
+                print('SH %.2f u%+.2f tgt%s' % (t, COL_U[c], ' '.join('%+.2f' % COL_U[path[k]] for k in (0, 2, 4, 6, 8))), [[round(e[0] - t, 2)] + [round(x, 2) for x in e[1:3]] + [e[3], round(e[5], 1), round(e[8], 1)] for e in self.shields], self.dbg_shield, flush=True)
         self.path_prev_hz = (t, st, path)
         self.path_st = st
         rate = max(self.rate, 1.0)

@@ -138,7 +138,7 @@ class Bench:
         through it, or steered too slowly."""
         th = h['now']
         if self.cur is not None:
-            self.cur.setdefault('hit_list', []).append([h['kind'], round(float(self.cur.get('dist', 0))), round(float(h['px']), 2), round(float(h['x']), 2), round(float(h['hw']), 2)])
+            self.cur.setdefault('hit_list', []).append([h['kind'], round(float(self.cur.get('dist', 0))), round(float(h['px']), 2), round(float(h['x']), 2), round(float(h['hw']), 2), [round(float(v), 2) for v in h.get('sh') or []]])
         u0, u1 = (h['x'] - h['hw']) / h['rw'], (h['x'] + h['hw']) / h['rw']
         tr_ = [e for e in self.brain.trace if th - 2.0 <= e[0] <= th]
         if not tr_:
