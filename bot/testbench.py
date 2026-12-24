@@ -144,6 +144,9 @@ class Bench:
         th = h['now']
         if self.cur is not None:
             self.cur.setdefault('hit_list', []).append([h['kind'], round(float(self.cur.get('dist', 0))), round(float(h['px']), 2), round(float(h['x']), 2), round(float(h['hw']), 2), [round(float(v), 2) for v in h.get('sh') or []]])
+        if ESC:
+            import pickle
+            with open(f'{ESC}.{os.getpid()}.pkl', 'ab') as hf: pickle.dump({'h': dict(h), 'game': (self.cur or {}).get('game'), 'dist': (self.cur or {}).get('dist'), 'fr': getattr(self, 'esc', [])}, hf)
         u0, u1 = (h['x'] - h['hw']) / h['rw'], (h['x'] + h['hw']) / h['rw']
         tr_ = [e for e in self.brain.trace if th - 2.0 <= e[0] <= th]
         if not tr_:
@@ -298,6 +301,7 @@ class Bench:
 BENCH = None
 # XR_HZ_ORACLE=1: plan from the game's true danger map instead of the hazard network's (a test of
 # the planner and the steering alone; the AI never gets this outside the bench)
+ESC = os.environ.get('XR_ESC')
 ORACLE = os.environ.get('XR_HZ_ORACLE') == '1'
 ORACLE_BLUR = float(os.environ.get('XR_ORACLE_BLUR', 0))
 ORACLE_TERR = float(os.environ.get('XR_ORACLE_TERR', 0))   # the true map, but its times wrong by so many s (std, slow wander)
@@ -440,6 +444,11 @@ class Handler(SimpleHTTPRequestHandler):
                     # the real battery (our test game only: 50 = full), to check the AI's reading
                     snap['game_en'] = round(float(cur['energy']) / 50.0, 3)
                 REC.frame(frame[..., :3], t, snap)
+            if ESC:                                  # the last 2.5 s before every hit, for realdata/esc.py
+                b = BENCH.brain; pv = getattr(b, 'path_prev_hz', None)
+                BENCH.esc = getattr(BENCH, 'esc', [])[-59:] + [dict(t=t, px=float(q.get('px', [0])[0]), hx=self.headers.get('X-Hz'), truth=self.headers.get('X-Truth'), w=w, lat=b.lat,
+                    plan=None if pv is None or pv[0] != t else (np.array(pv[1]), np.array(pv[2])), H=getattr(b, 'hz_grid', None) if getattr(b, 'hz_t', None) == t else None,
+                    us=[float(b.road.u_at((j + .5) * w / 64, b.santa.yfeet)) for j in range(64)] if b.road.valid else None, u=float(b.road.u_at(b.santa.x, b.santa.yfeet)) if b.road.valid else None, st=b.state, xs=b.santa.x, sx=float(q.get('sx', [0])[0]))]
             if BENCH.rec_left > 0:
                 BENCH.record(t, q, self.headers.get('X-Truth'), frame)
             hx = self.headers.get('X-Hz')

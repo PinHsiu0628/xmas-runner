@@ -1,0 +1,4 @@
+20 pictures/s: lead 0.056 s, carried out per picture 57%:  planned 3.5 -> 2.2  planned 4.0 -> 2.5  planned 5.0 -> 3.2  planned 7.0 -> 4.4  | with FF: as planned
+29 pictures/s: lead 0.040 s, carried out per picture 44%:  planned 3.5 -> 1.7  planned 4.0 -> 2.0  planned 5.0 -> 2.5  planned 7.0 -> 3.5  | with FF: as planned
+40 pictures/s: lead 0.028 s, carried out per picture 34%:  planned 3.5 -> 1.4  planned 4.0 -> 1.6  planned 5.0 -> 1.9  planned 7.0 -> 2.7  | with FF: as planned
+60 pictures/s: lead 0.019 s, carried out per picture 24%:  planned 3.5 -> 1.0  planned 4.0 -> 1.1  planned 5.0 -> 1.4  planned 7.0 -> 2.0  | with FF: as planned

@@ -155,6 +155,10 @@ HZ2_KEEP = float(os.environ.get('XR_HZ2_KEEP', 0))
 # a move of d columns in 0.05 s costs this * d^2: with a high top speed allowed (HZ2_VLAT) the plan would
 # wait on the far side and dash at the last moment; this makes it drift towards the next way out early,
 # and keeps the dash for when nothing else is left. 0 = off
+# The smoothing below (STEER_TAU) carries out only 1 - exp(-dt/TAU) of what the plan asks per picture: planned at 7 half
+# widths/s he moved at 4.4 (0.05 s a picture; 4.0 at the App's 0.035), so 'there is still time' was not true and he left
+# too late (12/24, realdata/esc.py). 1: a step of a real sideways move is carried out whole; small ones stay smoothed.
+STEER_FF = float(os.environ.get('XR_STEER_FF', 0))
 HZ2_ACC = float(os.environ.get('XR_HZ2_ACC', 0))
 # a shield (a gold pickup) makes what follows harmless for a few seconds. The App puts one right in front of
 # a double wall that is close to impossible to thread (12/24, realdata/shieldwall.py: the human took it and ran
@@ -3603,7 +3607,15 @@ class Brain:
                     info['safe'] = self.safety.log
                 vmax = STEER_VMAX * max(4.0, self.road.hw(self.santa.yfeet))     # px per second
                 kf = 1.0 - math.exp(-dt / STEER_TAU) if STEER_TAU > 0 else 0.85
-                dx = float(np.clip((xt - x_pred) / self.gain * kf, -vmax * dt / self.gain, vmax * dt / self.gain))
+                step = (xt - x_pred) / self.gain * kf
+                pv = getattr(self, 'path_prev_hz', None)
+                if STEER_FF > 0 and src == 'plan' and pv is not None and pv[0] == t and (self.safety is None or u_t == u_plan):
+                    pth = np.array(pv[2], np.float64)
+                    c1, c2 = np.interp([getattr(self, 'dt_avg', dt), 0.1], pv[1], pth)
+                    wf = STEER_FF * float(np.clip((abs(c2 - pth[0]) * DU / 0.1 / HZ2_VLAT - 0.25) / 0.35, 0.0, 1.0))
+                    u1 = float(np.clip(COL_U[0] + c1 * DU, -self.hard[0], self.hard[1]))
+                    step = (1.0 - wf) * step + wf * (self.road.x_at(u1, self.santa.yfeet) - x_pred) / self.gain
+                dx = float(np.clip(step, -vmax * dt / self.gain, vmax * dt / self.gain))
                 self._move(acts, t, dx)
                 # how far out can he go: seen further out = at least that far; pushed outwards
                 # near the side without moving = that is the limit
