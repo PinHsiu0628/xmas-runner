@@ -156,6 +156,13 @@ HZ2_KEEP = float(os.environ.get('XR_HZ2_KEEP', 0))
 # wait on the far side and dash at the last moment; this makes it drift towards the next way out early,
 # and keeps the dash for when nothing else is left. 0 = off
 HZ2_ACC = float(os.environ.get('XR_HZ2_ACC', 0))
+# a shield (a gold pickup) makes what follows harmless for a few seconds. The App puts one right in front of
+# a double wall that is close to impossible to thread (12/24, realdata/shieldwall.py: the human took it and ran
+# through; without it he was hit there both times). > 0: the planner knows this, and a way over a
+# shield is taken unless it costs this much more than the best other way. 0 = off: a pickup like any other
+SHIELD = float(os.environ.get('XR_SHIELD', 0))
+SHIELD_GOLD = float(os.environ.get('XR_SHIELD_GOLD', 0.4))   # least share of the pickup that is gold
+SHIELD_T = float(os.environ.get('XR_SHIELD_T', 3.0))      # seconds it surely lasts (4 on the App's display)
 # planned moments: HZ2_DT1 apart for the first HZ2_T1 s after the commands arrive, then 0.1 s
 # how far out his body centre can get before anything is learned. It was 1.22: the plan then went
 # round the outside of walls that reach the road side, where he cannot go, and he ran into them
@@ -2683,6 +2690,88 @@ class Brain:
                     tot += float(np.minimum(sweep_hz[k], sweep_hz[k + 1])[lo + 1:hi].max())
         return tot
 
+    def _shield_find(self, t, G):
+        """Gold pickups on the road ahead, kept as [when it reaches his feet, u0, u1, times seen, last seen,
+        nothing solid in front of it]. Whether a wall stands before or behind it decides everything,
+        and is read off the order of their nearest rows, which needs no exact timing."""
+        L = [e for e in getattr(self, 'shields', []) if e[0] > t - 0.1 and t - e[4] < (1.2 if e[3] >= 5 else 0.5 if e[3] >= 3 else 0.2)]
+        self.shields = L
+        if self.rate_ok < 3 or self.rate < 2.0:
+            return
+        S, rb = self.seg_g, self.rb
+        C = G[..., :3].astype(np.float32)
+        m = (S[..., 2] > 0.35) & (C[..., 0] - C[..., 2] > 50) & (C[..., 1] - C[..., 2] > 25) & self.gvalid
+        m[:rb + 1] = False
+        R, K = np.nonzero(m)
+        if len(R) < 6:
+            return
+        pick, ob = S[..., 2] > 0.35, self._guard_mask()
+        left = set(zip(R.tolist(), K.tolist()))
+        while left:
+            q = [left.pop()]
+            for (r, c) in q:
+                for a in range(-2, 3):
+                    for b in range(-3, 4):
+                        if (r + a, c + b) in left:
+                            left.remove((r + a, c + b))
+                            q.append((r + a, c + b))
+            rs, cs = np.array(q).T
+            wu = (cs.max() - cs.min() + 1) * DU
+            if len(q) < 6 or not 0.1 < wu < 0.55:
+                continue
+            box = pick[rs.min():rs.max() + 1, cs.min():cs.max() + 1]
+            if len(q) < SHIELD_GOLD * box.sum():
+                continue                                 # mostly another colour: a battery, a magnet
+            mid = slice(cs.min() + (cs.max() - cs.min()) // 4, cs.max() - (cs.max() - cs.min()) // 4 + 1)
+            r0 = int(rs.min())
+            front = not (ob[max(rb + 1, r0 - 14):r0, mid].any(1).sum() >= 2)
+            eta, u0, u1 = t + (r0 - rb) / self.rate, float(COL_U[cs.min()]), float(COL_U[cs.max()])
+            for e in L:
+                if abs(e[0] - eta) < 0.3 and u0 < e[2] and u1 > e[1]:
+                    e[0] += 0.4 * (eta - e[0]); e[1] += 0.4 * (u0 - e[1]); e[2] += 0.4 * (u1 - e[2])
+                    e[3] += 1; e[4] = t; e[5] += 0.3 * (front - e[5])
+                    # a sign on the screen (the shield's own icon, a prize flying by) does not come nearer
+                    e[8] = (eta - e[7]) / max(1e-3, t - e[6])
+                    break
+            else:
+                L.append([eta, u0, u1, 1, t, float(front), t, eta, 1.0])
+
+    def _shield_way(self, t, st, Hs, cost, cost0, free, sweep, lam, kmax, mu, c):
+        """The cheapest way that picks up a shield: to it with everything counted, from it on with
+        nothing able to hurt. Returns (cost, path) or None."""
+        best, n = None, len(st)
+        for eta, u0, u1, seen, last, front, t1, eta1, drift in getattr(self, 'shields', []):
+            if seen < 3 or last - t1 < 0.35 or abs(drift) > 0.4 or abs(u0 + u1) > 1.86:
+                continue
+            on = (COL_U >= u0 - 0.02) & (COL_U <= u1 + 0.02) & (cost0[1] < 1e5)
+            if not on.any():
+                continue
+            ks = int(np.searchsorted(st, eta - t - self.lat))
+            wall = np.flatnonzero((Hs[:, on].mean(1) > 0.3) & (np.arange(n) >= max(1, ks - 5)))
+            if front >= 0.5 and len(wall) and wall[0] <= ks + 3:
+                ks = int(wall[0]) - 1                    # it stands in front of that: he has it by then
+            if ks < 1 or ks > n - 3:
+                continue
+            ke = min(n - 1, int(np.searchsorted(st, st[ks] + SHIELD_T)))
+            tail = cost0.copy()
+            tail[ks:ke + 1] = free[ks:ke + 1]
+            sw = sweep.copy()
+            sw[ks:ke + 1] = 0.0
+            Jt, pt = self._dp_hz(tail[ks:], sw[ks:], lam, kmax[ks:], None if mu is None else mu[ks:])
+            head = cost[:ks + 1].copy()
+            head[ks] = np.where(on, np.minimum(cost0[ks], free[ks]) - free[ks] + Jt, 1e9)
+            Jh, ph = self._dp_hz(head, sweep[:ks + 1], lam, kmax[:ks], None if mu is None else mu[:ks])
+            path = [c]
+            for k in range(ks):
+                path.append(int(ph[k][path[-1]]))
+            if not on[path[-1]]:
+                continue
+            for k in range(n - 1 - ks):
+                path.append(int(pt[k][path[-1]]))
+            if best is None or Jh[c] < best[0]:
+                best = (float(Jh[c]), path)
+        return best
+
     def _plan_hz2(self, t, energy, c_now, hz):
         """Plan from the hazard network and the near guard (the planner since 12/22).
 
@@ -2792,6 +2881,7 @@ class Brain:
         cost *= wk[:, None]                # costs per 0.1 s, whatever the step
         cost += np.where(au > hard, 1e6, 0.0)[None, :]
         sweep0 = hurt * wk[:, None]
+        cost0 = cost
         self.dbg_cost = cost
         self.hz_grid = Hs.astype(np.float16)
         self.hz_t = t
@@ -2835,6 +2925,17 @@ class Brain:
             if keep:
                 path = prev_route
                 self.dbg_kept = True
+        self.dbg_shield = None
+        if SHIELD > 0 and getattr(self, 'shields', None):
+            free = (base[None, :] - value * Qs) * wk[:, None] + np.where(au > hard, 1e6, 0.0)[None, :]
+            sh = self._shield_way(t, st, Hs, cost, cost0, free, sweep0, lam, kmax, mu, c)
+            if sh is not None:
+                other = self._route_cost(path, cost0, sweep0, lam, kmax, mu)
+                if sh[0] < other + SHIELD:
+                    path = sh[1]
+                self.dbg_shield = (round(sh[0], 1), round(other, 1), path is sh[1])
+            if os.environ.get('XR_SHIELD_LOG') and self.shields:
+                print('SH %.2f u%+.2f' % (t, COL_U[c]), [[round(e[0] - t, 2)] + [round(x, 2) for x in e[1:3]] + [e[3], round(e[5], 1), round(e[8], 1)] for e in self.shields], self.dbg_shield, flush=True)
         self.path_prev_hz = (t, st, path)
         self.path_st = st
         rate = max(self.rate, 1.0)
@@ -3315,6 +3416,8 @@ class Brain:
             yy = np.clip((self.gy * sy).astype(np.intp), 0, ph - 1)
             xx = np.clip((self.gx * sx).astype(np.intp), 0, pw - 1)
             self.seg_g = P[yy, xx].astype(np.float32)
+            if SHIELD > 0:
+                self._shield_find(t, G)
         dets = self._detect(G, Lg, Cg, t, k_rows) if moving and old else []
         santa_span = None
         hwc = 3.0

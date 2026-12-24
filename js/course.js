@@ -20,6 +20,9 @@
   const VARY = +(P.get('vary') || 0), FIRST = P.get('piece');
   const unit = (x0, x1, d, n, add) => { const w = (x1 - x0) / n; for (let i = 0; i < n; i++) add(x0 + i * w, x0 + (i + 1) * w, d); };
   // obstacle parts stand side by side, each hurts on its own (as in the App: two at once = -36 -36)
+  // the App's shield: a plain gold one that always faces the player
+  const shield0 = md.shield;
+  md.shield = function () { const g = shield0(), sp = g.userData.spin; sp.children[1].visible = false; g.userData = { spin: new THREE.Group() }; return g; };
   // Moving parts as measured in the App (realdata/sawspeed.py, flamespeed.py): a saw starts near the middle when
   // it comes into view and slides outwards at 0.2 or 0.4 u/s; a burner lights up lying across the road and turns
   // one way at about 1.1 rad/s, so it lies along the road when Santa gets there. START: how far ahead they begin.
