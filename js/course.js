@@ -13,7 +13,7 @@
   const own = {};                                    // numbers set by &cfg= win over these
   for (const kv of (P.get('cfg') || '').split(',')) own[kv.split(':')[0]] = 1;
   const set = (o) => { for (const k in o) if (!own[k]) C[k] = o[k]; };
-  set({ ENERGY_MAX: 90, DRAIN_M: 66, CAN_VALUE: 5, RUSH_MUL: 1.5, T_RUSH: 5, SKATE_NEED: 14, PX: 5.4, DMG: 36, RUNUP: 230, T_SHIELD: 4, CAP: 0, GIFT_E: 0 });
+  set({ ENERGY_MAX: 90, DRAIN_M: 66, CAN_VALUE: 5, RUSH_MUL: 1.5, T_RUSH: 5, SKATE_NEED: 14, PX: 5.4, DMG: 36, RUNUP: 230, T_SHIELD: 4.8, CAP: 0, GIFT_E: 0 });
   // the App's games begin with a dash (to 800 m) and a shield (to ~890 m): here RUNUP units of empty
   // road under the shield, in which the AI finds Santa and calibrates. The score counts from there.
   set({ START_SHIELD: C.RUNUP / C.SPEED });
