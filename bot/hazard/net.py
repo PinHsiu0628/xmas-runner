@@ -25,7 +25,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT = os.path.join(HERE, 'hazard.pt')
+DEFAULT = os.environ.get('HZ_PT') or os.path.join(HERE, 'hazard.pt')
 K, J = 20, 64              # 20 moments 0.1 s apart; 64 columns across the picture
 MH, MW = 160, 80           # size of the shrunk network maps
 OFFS = (0, 1, 2, 4)        # frames used, in steps of DT back from the newest (the model file says)
