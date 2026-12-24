@@ -300,6 +300,8 @@ BENCH = None
 # the planner and the steering alone; the AI never gets this outside the bench)
 ORACLE = os.environ.get('XR_HZ_ORACLE') == '1'
 ORACLE_BLUR = float(os.environ.get('XR_ORACLE_BLUR', 0))
+ORACLE_TERR = float(os.environ.get('XR_ORACLE_TERR', 0))   # the true map, but its times wrong by so many s (std, slow wander)
+TERR = [0.0, np.random.RandomState(5)]
 SANTA_ORACLE = os.environ.get('XR_SANTA_ORACLE') == '1'   # and his true place in the picture
 
 
@@ -312,6 +314,10 @@ def truth_grid(hx):
         return None
     nb = 20 * 64 // 8
     H = np.unpackbits(raw[:nb], bitorder='little').reshape(20, 64).astype(np.float32)
+    if ORACLE_TERR > 0:
+        TERR[0] = 0.9 * TERR[0] + 0.436 * TERR[1].normal()
+        x = np.clip(np.arange(20) + TERR[0] * ORACLE_TERR / 0.1, 0, 19); i = np.floor(x).astype(int); j = np.minimum(i + 1, 19); f = (x - i)[:, None].astype(np.float32)
+        H = H[i] * (1 - f) + H[j] * f
     if ORACLE_BLUR > 0:                      # as unsure as a network: cells next to danger (a column, 0.1 s) are partly dangerous too
         P = np.pad(H, 1, mode='edge')
         near = np.maximum.reduce([P[1:-1, :-2], P[1:-1, 2:], P[:-2, 1:-1], P[2:, 1:-1]])

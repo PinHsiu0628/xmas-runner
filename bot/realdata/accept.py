@@ -23,7 +23,7 @@ def summary(runs, open_=False):
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('name'); ap.add_argument('--games', type=int, default=30); ap.add_argument('--workers', type=int, default=3)
     ap.add_argument('--seed0', type=int, default=100); ap.add_argument('--query', default=''); ap.add_argument('--set', action='append', default=[]); ap.add_argument('--port0', type=int, default=8900)
-    ap.add_argument('--max-min', type=float, default=120); ap.add_argument('--cap', type=int, default=9200); ap.add_argument('--cfg', default=''); ap.add_argument('--lag', type=int, default=125); ap.add_argument('--memory', default='', help='what the AI starts with; --open: like in the App, a stored calibration 10% off and nothing else'); ap.add_argument('--open', action='store_true', help="the App's own beginning (dash, shield, fixed first pieces) and its battery drain"); ap.add_argument('--manifest', default='', help='courses made beforehand by manifest.js'); ap.add_argument('--record', action='store_true'); ap.add_argument('--only', default='', help='just these games, e.g. 1,6,16')
+    ap.add_argument('--max-min', type=float, default=120); ap.add_argument('--cap', type=int, default=9200); ap.add_argument('--cfg', default=''); ap.add_argument('--lag', type=int, default=125); ap.add_argument('--step', type=int, default=50, help='ms between pictures'); ap.add_argument('--fw', type=int, default=320, help='picture width'); ap.add_argument('--memory', default='', help='what the AI starts with; --open: like in the App, a stored calibration 10% off and nothing else'); ap.add_argument('--open', action='store_true', help="the App's own beginning (dash, shield, fixed first pieces) and its battery drain"); ap.add_argument('--manifest', default='', help='courses made beforehand by manifest.js'); ap.add_argument('--record', action='store_true'); ap.add_argument('--only', default='', help='just these games, e.g. 1,6,16')
     a = ap.parse_args(); os.chdir(BOT); os.makedirs(OUT, exist_ok=True); env = dict(os.environ, PYTHONIOENCODING='utf-8', OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS='1', MKL_NUM_THREADS='1', XR_MEM_FIXED='1')     # every game starts with the same memory
     for kv in a.set: k, v = kv.split('=', 1); env[k] = v
     W = []
@@ -34,7 +34,7 @@ def main():
             if i not in want: open(os.path.join(gd, str(i)), 'w').close()
     for k in range(a.workers):
         base = os.path.join(OUT, f'{a.name}.w{k}'); shutil.copyfile(os.path.join(BOT, a.memory or ('validation/memory_open.json' if a.open else 'memory.json')), base + '.mem.json'); lf = open(base + '.log', 'w', encoding='utf-8'); port = a.port0 + k
-        q = f'skin=orig&app=1&fw=320&course=real&step=50&stepj=10&lag={a.lag}&lagj=15&show=0&cfg=CSEED:{a.seed0},CAP:{round((a.cap + 890) * K if a.open else a.cap * K + RUNUP)}' + (',' + a.cfg if a.cfg else '') + a.query + ('&open=1' if a.open else '') + (f'&manifest={a.manifest}' if a.manifest else '')
+        q = f'skin=orig&app=1&fw={a.fw}&course=real&step={a.step}&stepj=10&lag={a.lag}&lagj=15&show=0&cfg=CSEED:{a.seed0},CAP:{round((a.cap + 890) * K if a.open else a.cap * K + RUNUP)}' + (',' + a.cfg if a.cfg else '') + a.query + ('&open=1' if a.open else '') + (f'&manifest={a.manifest}' if a.manifest else '')
         tb = subprocess.Popen([sys.executable, 'testbench.py', '--port', str(port), '--memory', base + '.mem.json'] + (['--record', base + '.rec'] if a.record else []), cwd=BOT, env=env, stdout=lf, stderr=subprocess.STDOUT)
         W.append([port, tb, None, None, q, lf])
     for w in W:
