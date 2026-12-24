@@ -11,7 +11,7 @@ for p in json.load(open('realdata/course.json'))['pieces']:
     if g==n: true+=[(float(a)+o[1],o[2],o[3]) for o in p['objects'] if o[0]=='shield']
 G=[]
 for l in open(log):
-    m=re.match(r'SH ([\d.]+) u\S+ (\[\[.*?\]\]) (.*)',l)
+    m=re.match(r'SH ([\d.]+) u.*? (\[\[.*?\]\]) (.*)',l)
     if not m: continue
     t=float(m[1])-T0
     for e in ast.literal_eval(m[2]):
