@@ -1,0 +1,18 @@
+20261222-021237 first 3 s          pictures   80  interval ms P5/50/95  37  38  40 | lead ms old 0.16: 102 103 105 | new 0.10:  42  43  45 
+20261222-021237 later              pictures  127  interval ms P5/50/95  35  36  38 | lead ms old 0.16:  99 101 103 | new 0.10:  39  41  43 
+20261222-021323 first 3 s          pictures   28  interval ms P5/50/95  35  49  57 | lead ms old 0.16:  99 115 124 | new 0.10:  39  55  64 
+20261222-021323 later              pictures  232  interval ms P5/50/95  36  37  47 | lead ms old 0.16: 100 101 113 | new 0.10:  40  41  53 
+20261222-050824 first 3 s          pictures   64  interval ms P5/50/95  38  38  52 | lead ms old 0.16: 103 103 118 | new 0.10:  43  43  58 
+20261222-050824 later              pictures  121  interval ms P5/50/95  36  39  49 | lead ms old 0.16: 101 104 115 | new 0.10:  41  44  55 
+20261222-224349 first 3 s          pictures   71  interval ms P5/50/95  40  41  43 | lead ms old 0.16: 105 107 108 | new 0.10:  45  47  48 
+20261222-224349 later              pictures  162  interval ms P5/50/95  39  40  42 | lead ms old 0.16: 104 105 107 | new 0.10:  44  45  47 
+20261223-003605 first 3 s          pictures   60  interval ms P5/50/95  46  48  49 | lead ms old 0.16: 112 114 115 | new 0.10:  52  54  55 
+20261223-003605 later              pictures  145  interval ms P5/50/95  44  49  51 | lead ms old 0.16: 109 115 117 | new 0.10:  49  55  57 
+20261223-012326 first 3 s          pictures   60  interval ms P5/50/95  47  49  50 | lead ms old 0.16: 113 115 116 | new 0.10:  53  55  56 
+20261223-012326 later              pictures   93  interval ms P5/50/95  47  50  52 | lead ms old 0.16: 112 116 118 | new 0.10:  52  56  58 
+bench, 50 +-10 ms                  pictures 4001  interval ms P5/50/95  48  50  52 | lead ms old 0.16: 114 116 118 | new 0.10:  54  56  58 
+steady 15 pictures/s               pictures   10  interval ms P5/50/95  67  67  67 | lead ms old 0.16: 134 134 134 | new 0.10:  74  74  74 
+steady 20 pictures/s               pictures   10  interval ms P5/50/95  50  50  50 | lead ms old 0.16: 116 116 116 | new 0.10:  56  56  56 
+steady 25 pictures/s               pictures   10  interval ms P5/50/95  40  40  40 | lead ms old 0.16: 105 105 105 | new 0.10:  45  45  45 
+steady 30 pictures/s               pictures   10  interval ms P5/50/95  33  33  33 | lead ms old 0.16:  98  98  98 | new 0.10:  38  38  38 
+steady 60 pictures/s               pictures   10  interval ms P5/50/95  17  17  17 | lead ms old 0.16:  79  79  79 | new 0.10:  19  19  19 
