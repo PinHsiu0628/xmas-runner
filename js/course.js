@@ -13,7 +13,7 @@
   const own = {};                                    // numbers set by &cfg= win over these
   for (const kv of (P.get('cfg') || '').split(',')) own[kv.split(':')[0]] = 1;
   const set = (o) => { for (const k in o) if (!own[k]) C[k] = o[k]; };
-  set({ ENERGY_MAX: 90, DRAIN_M: 66, CAN_VALUE: 5, RUSH_MUL: 1.5, T_RUSH: 5, SKATE_NEED: 14, PX: 5.4, DMG: 36, RUNUP: 230, CAP: 0 });
+  set({ ENERGY_MAX: 90, DRAIN_M: 66, CAN_VALUE: 5, RUSH_MUL: 1.5, T_RUSH: 5, SKATE_NEED: 14, PX: 5.4, DMG: 36, RUNUP: 230, T_SHIELD: 4, CAP: 0 });
   // the App's games begin with a dash (to 800 m) and a shield (to ~890 m): here RUNUP units of empty
   // road under the shield, in which the AI finds Santa and calibrates. The score counts from there.
   set({ START_SHIELD: C.RUNUP / C.SPEED });
@@ -51,13 +51,16 @@
       const u0 = U.clamp((mir ? -b : a) * UX + dx, -6.6, 6.6) - BODY, u1 = U.clamp((mir ? -a : b) * UX + dx, -6.6, 6.6) + BODY, d = m * K * sq;
       for (let q = Math.max(0, Math.floor((d - HD[k] - 0.3) / STEP)); q <= Math.ceil((d + HD[k] + 0.3) / STEP); q++) (blk[q] = blk[q] || []).push([u0, u1]);
     }
+    const shl = objs.filter(([k]) => k === 'shield').map(([, m, a, b]) => [Math.round(m * K * sq / STEP), U.clamp((mir ? -b : a) * UX + dx, -6.6, 6.6), U.clamp((mir ? -a : b) * UX + dx, -6.6, 6.6)]);
+    let safe = -1;                                       // a shield within reach opens the road for a while
     let now = ok.slice(), acc = 0; const mv = WAY_V * UX * STEP / (C.SPEED * C.RUSH_MUL) / DX;
     for (let q = 0; q < n; q++) {
       acc += mv; const m = Math.floor(acc); acc -= m;
       const nx = new Uint8Array(NX); let any = 0;
       for (let i = 0; i < NX; i++) {
         let v = 0; for (let j = Math.max(0, i - m); j <= Math.min(NX - 1, i + m) && !v; j++) v = now[j];
-        if (v && blk[q]) { const x = X0 + i * DX; for (const [a, b] of blk[q]) if (x > a && x < b) { v = 0; break; } }
+        if (v) for (const [sq0, a, b] of shl) if (sq0 === q && Math.abs(X0 + i * DX - (a + b) / 2) < 1) safe = q + C.T_SHIELD * C.SPEED * 0.9 / STEP;
+        if (v && blk[q] && q > safe) { const x = X0 + i * DX; for (const [a, b] of blk[q]) if (x > a && x < b) { v = 0; break; } }
         nx[i] = v; any |= v;
       }
       if (!any) return null;
