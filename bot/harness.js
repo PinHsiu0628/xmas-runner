@@ -715,7 +715,7 @@ function report() {
   } else overSince = 0;
   return fetch('/bot/telemetry', {
     method: 'POST',
-    body: JSON.stringify({ st: G.state, dist: G.dist, en: G.energy, hits, cans: G.cans, gifts: G.gifts, reason: G.overReason, pieces: XR.ent.spawner.names || null, built: XR.ent.spawner.built || null, course: XR.ent.spawner.plan ? XR.ent.spawner.plan.hash : null, game: games }),
+    body: JSON.stringify({ st: G.state, dist: G.dist, en: G.energy, hits, cans: G.cans, gifts: G.gifts, reason: G.overReason, pieces: XR.ent.spawner.names || null, built: XR.ent.spawner.built || null, course: XR.ent.spawner.plan ? XR.ent.spawner.plan.hash : null, game: games, missed: XR.missed || null }),
   }).catch(() => {});
 }
 if (!STEP) setInterval(report, 250);

@@ -163,6 +163,11 @@ HZ2_ACC = float(os.environ.get('XR_HZ2_ACC', 0))
 SHIELD = float(os.environ.get('XR_SHIELD', 0))
 SHIELD_GOLD = float(os.environ.get('XR_SHIELD_GOLD', 0.4))   # least share of the pickup that is gold
 SHIELD_T = float(os.environ.get('XR_SHIELD_T', 3.0))      # seconds it surely lasts (4 on the App's display)
+# XR_CAN_V: what touching a battery is worth to the planner, where a sure hurt costs 1000 (0: as before, every pickup 25-95).
+# In the App (2 long recordings) a hit costs 36, a battery gives 5 and 1.9 a second run out: 5/36 of a hurt = 139, and he starves
+# without them. Skates: 14 give 5 s at 1.5x, some 57 m for nothing = 4.6 battery, so 9 each (XR_SKATE_V). Told apart by colour.
+CAN_V = float(os.environ.get('XR_CAN_V', 0))
+SKATE_V = float(os.environ.get('XR_SKATE_V', 10))
 SHIELD_V = float(os.environ.get('XR_SHIELD_V', 0))        # u/s counted on for the way to a shield (0: as for the rest)
 SHIELD_EARLY = float(os.environ.get('XR_SHIELD_EARLY', 0))  # it hovers, so it looks further away than it is: s it comes earlier than it seems
 # planned moments: HZ2_DT1 apart for the first HZ2_T1 s after the commands arrive, then 0.1 s
@@ -2692,6 +2697,60 @@ class Brain:
                     tot += float(np.minimum(sweep_hz[k], sweep_hz[k + 1])[lo + 1:hi].max())
         return tot
 
+    def _pickup_find(self, t, G):
+        """Batteries and skates on the road ahead: [when it reaches his feet, middle u, half width, is a skate (0-1), times seen, last seen]."""
+        L = self.pickups = [e for e in getattr(self, 'pickups', []) if e[0] > t - 0.05 and t - e[5] < (0.5 if e[4] >= 3 else 0.15)]
+        if os.environ.get('XR_PICK_LOG'):
+            for e in L:
+                if len(e) == 9 and e[0] <= t + 0.05 and e[4] >= 3 and e[8] < 0.5 and abs(e[1]) < 1.2:
+                    print('PK %.2f u%+.2f hw%.2f %s n%d' % (e[0], e[1], e[2], 'skate' if e[3] > 0.5 else 'can', e[4]), flush=True); e.append(1)
+        if self.rate_ok < 3 or self.rate < 2.0:
+            return
+        S, rb = self.seg_g, self.rb
+        m = (S[..., 2] > 0.4) & self.gvalid
+        m[:rb + 1] = False
+        R, K = np.nonzero(m)
+        if len(R) < 4:
+            return
+        C = G[..., :3].astype(np.float32)
+        blue = (C[..., 2] - C[..., 0] > 35) & (C[..., 1] - C[..., 0] > 15)
+        left = set(zip(R.tolist(), K.tolist()))
+        while left:
+            q = [left.pop()]
+            for (r, c) in q:
+                for a in (-1, 0, 1):
+                    for b in (-2, -1, 0, 1, 2):
+                        if (r + a, c + b) in left:
+                            left.remove((r + a, c + b))
+                            q.append((r + a, c + b))
+            rs, cs = np.array(q).T
+            if len(q) < 4 or (cs.max() - cs.min() + 1) * DU > 0.6:
+                continue
+            eta, u, hw = t + (rs.min() - rb) / self.rate, float(COL_U[cs].mean()), (cs.max() - cs.min() + 1) * DU / 2
+            sk = float(blue[rs, cs].mean() > 0.5)
+            for e in L:
+                if abs(e[0] - eta) < 0.12 and abs(e[1] - u) < 0.2:
+                    e[0] += 0.5 * (eta - e[0]); e[1] += 0.5 * (u - e[1]); e[2] += 0.5 * (hw - e[2]); e[3] += 0.4 * (sk - e[3]); e[4] += 1; e[5] = t
+                    e[8] = (eta - e[7]) / max(1e-3, t - e[6])       # 0: comes with the road; 1: stays put on the screen (a number, a prize)
+                    break
+            else:
+                L.append([eta, u, hw, sk, 1, t, t, eta, 0.0])
+
+    def _pickup_gain(self, t, st, Qs, e):
+        """What being at each column at each moment is worth. The network's map says where pickups are, the colour says which."""
+        full = min(1.0, max(0.1, (1.0 - e) * 10.0))         # nearly full: +5 would be lost
+        can = CAN_V * full
+        V = Qs * (0.5 * can)                                 # seen by the network only: could be either
+        when = t + self.lat + st
+        for eta, u, hw, sk, n, still in (e[:5] + [e[8]] for e in getattr(self, 'pickups', [])):
+            if n < 2 or still > 0.5 or abs(u) > 1.2:
+                continue
+            near = np.abs(COL_U - u)[None, :] < 0.2          # his body and the thing: +-0.21 u in the App and the bench
+            dt = np.abs(when - eta)[:, None]
+            k = 0.57 * (SKATE_V if sk > 0.5 else can)       # 0.57: the times below add up to 0.176 s, costs are per 0.1 s
+            V = np.where(near & (dt < 0.12), k * np.clip(1.4 - dt / 0.1, 0.0, 1.0), V)
+        return V
+
     def _shield_find(self, t, G):
         """Gold pickups on the road ahead, kept as [when it reaches his feet, u0, u1, times seen, last seen,
         nothing solid in front of it]. Whether a wall stands before or behind it decides everything,
@@ -2880,7 +2939,8 @@ class Brain:
             ks = np.flatnonzero((np.abs(st - st[k]) <= HDT + 1e-6) & (np.arange(n) != k))
             tnb[k] = Hs[ks].max(0)
         risk = HZ2_MW * np.maximum(side - Hs, 0.0) + HZ2_TW * np.maximum(tnb - Hs, 0.0)
-        cost = hurt - value * Qs + base[None, :] + risk
+        gain = value * Qs if CAN_V <= 0 else self._pickup_gain(t, st, Qs, e)
+        cost = hurt - gain + base[None, :] + risk
         if HZ_SOFT_W > 0 and HZ_SOFT_R > 0:
             R = HZ_SOFT_R
             pad = np.pad(Hs, ((0, 0), (R, R)), mode='edge')
@@ -2953,7 +3013,7 @@ class Brain:
                 self.dbg_kept = True
         self.dbg_shield = None
         if SHIELD > 0 and getattr(self, 'shields', None):
-            free = (base[None, :] - value * Qs) * wk[:, None] + np.where(au > hard, 1e6, 0.0)[None, :]
+            free = (base[None, :] - gain) * wk[:, None] + np.where(au > hard, 1e6, 0.0)[None, :]
             sh = self._shield_way(t, st, Hs, cost, cost0, free, sweep0, lam, kmax, mu, c)
             if sh is not None:
                 other = self._route_cost(path, cost0, sweep0, lam, kmax, mu)
@@ -2964,6 +3024,12 @@ class Brain:
                 print('SH %.2f u%+.2f tgt%s' % (t, COL_U[c], ' '.join('%+.2f' % COL_U[path[k]] for k in (0, 2, 4, 6, 8))), [[round(e[0] - t, 2)] + [round(x, 2) for x in e[1:3]] + [e[3], round(e[5], 1), round(e[8], 1)] for e in self.shields], self.dbg_shield, flush=True)
         self.path_prev_hz = (t, st, path)
         self.path_st = st
+        if os.environ.get('XR_PICK_LOG') and CAN_V > 0:
+            for eta, u, hw, sk, nn, _, _, _, still in (x[:9] for x in getattr(self, 'pickups', [])):
+                if sk <= 0.5 and 0.2 < eta - t < 1.8 and abs(u - COL_U[c]) > 0.2:
+                    k = int(np.argmin(np.abs(st - (eta - t - self.lat)))); cc = int(np.argmin(np.abs(COL_U - u)))
+                    near = float(Hs[max(0, k - 1):k + 2, max(0, cc - 2):cc + 3].min()); alt = list(path); 
+                    print('CN %.2f in %.2f u%+.2f n%d still%.1f he%+.2f plan%+.2f e%.2f danger there %.2f gain %.0f cost %.0f vs plan cell gain %.0f cost %.0f' % (t, eta - t, u, nn, still, COL_U[c], COL_U[path[k]], e, near, gain[k, cc], cost[k, cc], gain[k, path[k]], cost[k, path[k]]), flush=True)
         rate = max(self.rate, 1.0)
         self.path = [(int(round((self.lat + s_) * rate)), c_) for s_, c_ in zip(st, path)]
         self.path_prev = None
@@ -3444,6 +3510,8 @@ class Brain:
             self.seg_g = P[yy, xx].astype(np.float32)
             if SHIELD > 0:
                 self._shield_find(t, G)
+            if CAN_V > 0:
+                self._pickup_find(t, G)
         dets = self._detect(G, Lg, Cg, t, k_rows) if moving and old else []
         santa_span = None
         hwc = 3.0

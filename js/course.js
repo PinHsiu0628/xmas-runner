@@ -54,6 +54,8 @@
       const by = p.alive ? Math.max(0, Math.abs(G.px - p.x) - p.r - C.PH) : 0; p.by = Math.min(p.by === undefined ? 99 : p.by, by); p.said = !p.alive;
       XR.lastShield = [t, p.alive ? 0 : 1, p.by];
     }
+    if (t < 0.1) XR.missed = [];
+    for (const p of E.pickups) if (p.type === 'can' && p.alive && !p.gone && p.d < G.dist - 1.2) { p.gone = true; XR.missed.push([Math.round(p.d), +p.x.toFixed(2), +G.px.toFixed(2)]); }
     if (t < 0.1) XR.lastShield = null; XR.playT = t;
     const a = t - gT, k = Math.max(0, (a - 0.6) / 0.35);
     gift.style.display = a < 0.95 ? '' : 'none';

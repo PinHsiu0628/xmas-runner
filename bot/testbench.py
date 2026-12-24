@@ -123,6 +123,7 @@ class Bench:
                 self.cur = {'start': time.time(), 'dist': 0, 'hits': 0, 'cans': 0}
             self.cur['pieces'] = d.get('pieces')
             self.cur['built'], self.cur['course'] = d.get('built'), d.get('course')
+            self.cur['missed'] = d.get('missed')
             self.cur['game'] = d.get('game')
             self.cur.update(dist=d.get('dist', 0), hits=d.get('hits', 0), cans=d.get('cans', 0),
                             energy=d.get('en'), gifts=d.get('gifts', 0))
@@ -298,6 +299,7 @@ BENCH = None
 # XR_HZ_ORACLE=1: plan from the game's true danger map instead of the hazard network's (a test of
 # the planner and the steering alone; the AI never gets this outside the bench)
 ORACLE = os.environ.get('XR_HZ_ORACLE') == '1'
+ORACLE_BLUR = float(os.environ.get('XR_ORACLE_BLUR', 0))
 SANTA_ORACLE = os.environ.get('XR_SANTA_ORACLE') == '1'   # and his true place in the picture
 
 
@@ -309,7 +311,12 @@ def truth_grid(hx):
     except ValueError:
         return None
     nb = 20 * 64 // 8
-    return np.unpackbits(raw[:nb], bitorder='little').reshape(20, 64).astype(np.float32)
+    H = np.unpackbits(raw[:nb], bitorder='little').reshape(20, 64).astype(np.float32)
+    if ORACLE_BLUR > 0:                      # as unsure as a network: cells next to danger (a column, 0.1 s) are partly dangerous too
+        P = np.pad(H, 1, mode='edge')
+        near = np.maximum.reduce([P[1:-1, :-2], P[1:-1, 2:], P[:-2, 1:-1], P[2:, 1:-1]])
+        H = np.maximum(H, ORACLE_BLUR * near)
+    return H
 
 
 class Handler(SimpleHTTPRequestHandler):
