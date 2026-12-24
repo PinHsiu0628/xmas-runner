@@ -1,0 +1,9 @@
+ok   seen well, reachable: go for it -> counts on it
+ok   straight ahead, about to touch -> counts on it
+ok   beside him, moves already sent decide: too late -> walls count
+ok   brushed past (0.35 u off as it passes) -> walls count
+ok   passed 0.05 s ago, not known to be taken, he is elsewhere -> walls count
+ok   seen twice only (could be anything) -> walls count
+ok   gold sign that stays put on the screen -> walls count
+ok   too far off for the time left -> walls count
+ok   forgotten 0.1 s after it passed

@@ -168,6 +168,7 @@ SHIELD_T = float(os.environ.get('XR_SHIELD_T', 3.0))      # seconds it surely la
 # without them. Skates: 14 give 5 s at 1.5x, some 57 m for nothing = 4.6 battery, so 9 each (XR_SKATE_V). Told apart by colour.
 CAN_V = float(os.environ.get('XR_CAN_V', 0))
 SKATE_V = float(os.environ.get('XR_SKATE_V', 10))
+SHIELD_SURE = os.environ.get('XR_SHIELD_SURE', '0') == '1'  # a shield he can no longer reach (the moves sent decide it) opens no wall
 SHIELD_V = float(os.environ.get('XR_SHIELD_V', 0))        # u/s counted on for the way to a shield (0: as for the rest)
 SHIELD_EARLY = float(os.environ.get('XR_SHIELD_EARLY', 0))  # it hovers, so it looks further away than it is: s it comes earlier than it seems
 # planned moments: HZ2_DT1 apart for the first HZ2_T1 s after the commands arrive, then 0.1 s
@@ -2822,6 +2823,8 @@ class Brain:
                 ks = int(wall[0]) - 1                    # it stands in front of that: he has it by then
             # in time if he can; else a little late or at its edge, which may still touch it: turning back never does
             ks0, near = ks, (COL_U >= u0 - 0.08) & (COL_U <= u1 + 0.08) & (cost0[1] < 1e5)
+            if SHIELD_SURE and (not near.any() or np.abs(COL_U[near] - COL_U[c]).min() > HZ2_VLAT * (max(0.0, eta - t - self.lat) + 0.01)):
+                continue
             for late in ((0, 1, 2) if SHIELD_EARLY > 0 else (0,)):
                 ks = ks0 + late
                 if late:
