@@ -65,6 +65,9 @@
     }
     return now;
   }
+  // The measuring took a few batteries and bits of flame for walls (12/24: all 22 'walls', 'fences' and
+  // 'ice' narrower than 0.25 half road widths were checked in the pictures); real ones start at 0.40
+  for (const p of DATA.pieces) p.objects = p.objects.filter(([k, , a, b]) => !((k === 'wall' || k === 'fence' || k === 'ice') && b - a < 0.25));
   const sp = E.spawner;
   sp.reset = function () {
     this.games = XR.gameNo || (this.games || 0) + 1;      // gameNo: the bench hands the games out

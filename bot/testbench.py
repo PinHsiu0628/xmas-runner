@@ -147,7 +147,7 @@ class Bench:
         if os.environ.get('XR_HITDUMP'):       # every hit's last 2 s of plans, for hitlook.py
             import pickle
             with open(os.environ['XR_HITDUMP'], 'ab') as hf:
-                pickle.dump({'h': dict(h), 'trace': [tuple(e[:4]) + (e[5], e[6], e[7]) + tuple(e[8:]) for e in tr_], 'fit': np.polyfit(np.array(self.upairs[-600:])[:, 0], np.array(self.upairs[-600:])[:, 1], 1).tolist() if len(self.upairs) > 50 else None}, hf)
+                pickle.dump({'ice': getattr(SEG, 'ice', None), 'pics': getattr(self, 'pics', []), 'h': dict(h), 'trace': [tuple(e[:4]) + (e[5], e[6], e[7]) + tuple(e[8:]) for e in tr_], 'fit': np.polyfit(np.array(self.upairs[-600:])[:, 0], np.array(self.upairs[-600:])[:, 1], 1).tolist() if len(self.upairs) > 50 else None}, hf)
         first = None
         pb = None
         for e_ in tr_:
@@ -391,10 +391,13 @@ class Handler(SimpleHTTPRequestHandler):
             if PAD != (0, 0):
                 frame = pad_frame(frame)
             BENCH.last = frame
+            if os.environ.get('XR_HITDUMP'):
+                BENCH.pics = getattr(BENCH, 'pics', [])[-29:] + [(t, frame[..., :3].copy())]
             if ORACLE:
                 BENCH.brain.hz_oracle = truth_grid(self.headers.get('X-Hz'))
             if SANTA_ORACLE and 'sx' in q:
                 BENCH.brain.santa_oracle = float(q['sx'][0])
+            ice_as_app(self.headers.get('X-Ice'))
             t0 = time.perf_counter()
             if PROF is not None:
                 PROF.enable()
@@ -475,10 +478,32 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({'ok': True, 'n': BENCH.nsample})
         if u.path == '/bot/reset':
             BENCH.save()
+            BENCH.cur = None                 # a page loaded again plays its game from the start
             np.random.seed(0)                # the road finder draws at random: the same numbers every game
             BENCH.brain = Brain(memory=BENCH.brain.export(), log=log, seg=SEG, haz=HAZ)
             return self._json(dict({'ok': True}, **(next_game() if 'next=1' in u.query else {})))
         self.send_error(404)
+
+
+def ice_as_app(boxes):
+    """The picture network takes the bench's drawing of an ice block for a blue pickup, but reads the
+    App's own right (12/24: every one looked at on 3 recordings, realdata). So that the bench tests what
+    happens in the App, 'pickup' counts as 'obstacle' where the game says an ice block stands. Only in
+    this bench; XR_ICE_RAW=1 switches it off."""
+    if SEG is None or os.environ.get('XR_ICE_RAW') == '1':
+        return
+    if not hasattr(SEG, 'run_raw'):
+        SEG.run_raw = SEG.run
+        def run(rgb):
+            P, sy, sx = SEG.run_raw(rgb)
+            for x0, y0, x1, y1 in SEG.ice:
+                a, b = max(0, int((y0 + PAD[0]) * sy)), max(0, int((y1 + PAD[0]) * sy) + 1)
+                c, d = max(0, int(x0 * sx)), max(0, int(x1 * sx) + 1)
+                P[a:b, c:d, 1] += P[a:b, c:d, 2]
+                P[a:b, c:d, 2] = 0
+            return P, sy, sx
+        SEG.run = run
+    SEG.ice = json.loads(boxes or '[]')
 
 
 def next_game():

@@ -193,16 +193,27 @@
   };
 
   // a lump of ice on a heap of snow, about `w` across
+  // as in the App: one tall cut block of pale ice, its foot in a wide heap of snow (the first version, low
+  // and saturated, was taken for a blue pickup by the picture network, which reads the App's own right)
   md.iceRock = function (w) {
-    const g = new THREE.Group();
-    const heap = mesh(G.lump || (G.lump = new THREE.SphereGeometry(1, 10, 8)), mat.snow, 0, 0.05, 0); heap.scale.set(w / 2, 0.35, 0.9); g.add(heap);
-    const m = md.iceMat || (md.iceMat = new THREE.MeshStandardMaterial({ color: 0x4fb4f5, roughness: 0.12, metalness: 0.1, emissive: 0x1a5fa8, emissiveIntensity: 0.35, flatShading: true }));
-    const big = mesh(G.iceBig || (G.iceBig = new THREE.DodecahedronGeometry(1, 0)), m, 0, 0.8, 0);
-    big.scale.set(w * 0.29, U.rand(0.8, 1.05), 0.7); big.rotation.y = U.rand(0, 6); g.add(big);
-    const sm = mesh(G.iceBig, m, U.sign() * w * 0.24, 0.45, 0.25); sm.scale.set(w * 0.13, 0.5, 0.4); g.add(sm);
+    const V = md.ICE || {}, g = new THREE.Group();
+    const heap = mesh(G.lump || (G.lump = new THREE.SphereGeometry(1, 10, 8)), mat.snow, 0, 0.02, 0); heap.scale.set(w / 2, V.heap || 0.4, 1.15); g.add(heap);
+    const m = md.iceMat || (md.iceMat = new THREE.MeshStandardMaterial({ color: V.c || 0x6fbdf0, roughness: 0.15, metalness: 0.05, emissive: V.e || 0x1f6aa8, emissiveIntensity: V.ei || 0.3, flatShading: true }));
+    const e = md.iceEdge || (md.iceEdge = new THREE.MeshStandardMaterial({ color: 0xf2faff, roughness: 0.4, emissive: 0xbfe4fa, emissiveIntensity: 0.35, flatShading: true }));
+    const blk = G.iceBlk || (G.iceBlk = (() => { const q = new THREE.CylinderGeometry(0.42, 0.62, 1, 4, 1); q.rotateY(Math.PI / 4); q.translate(0, 0.5, 0); return q; })());
+    const one = (x, z, sx, sy, sz, ry) => {
+      const q = mesh(blk, m, x, 0.05, z); q.scale.set(sx, sy, sz); q.rotation.y = ry; g.add(q);
+      const c = mesh(blk, e, x, 0.05 + sy * 0.98, z); c.scale.set(sx * 0.66, 0.1, sz * 0.66); c.rotation.y = ry; g.add(c);
+      for (const [a, b] of [[-1, 1], [1, 1]]) {                       // the pale edges between its faces
+        const l = mesh(G.iceBar || (G.iceBar = new THREE.BoxGeometry(0.12, 1, 0.12)), e, 0, sy * 0.5, 0); l.scale.y = sy * 1.02;
+        l.position.set(a * 0.37 * sx, sy * 0.5, b * 0.37 * sz); l.rotation.z = a * 0.14 * sx / sy; const h = new THREE.Group(); h.add(l); h.position.set(x, 0.05, z); h.rotation.y = ry; g.add(h);
+      }
+    };
+    const bh = w * (V.h || 0.6) * U.rand(0.9, 1.1);
+    one(0, 0, w * 0.68, bh, 1.5, U.rand(-0.35, 0.35));
+    one(U.sign() * w * 0.26, 0.6, w * 0.3, bh * 0.5, 0.8, U.rand(-0.4, 0.4));
     return g;
   };
-
   // Gas canister flamethrower
   md.flamer = function () {
     const g = new THREE.Group();

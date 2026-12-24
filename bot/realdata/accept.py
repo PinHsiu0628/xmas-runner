@@ -22,11 +22,15 @@ def summary(runs):
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('name'); ap.add_argument('--games', type=int, default=30); ap.add_argument('--workers', type=int, default=3)
     ap.add_argument('--seed0', type=int, default=100); ap.add_argument('--query', default=''); ap.add_argument('--set', action='append', default=[]); ap.add_argument('--port0', type=int, default=8900)
-    ap.add_argument('--max-min', type=float, default=120); ap.add_argument('--cap', type=int, default=9200); ap.add_argument('--cfg', default=''); ap.add_argument('--lag', type=int, default=125); ap.add_argument('--record', action='store_true')
+    ap.add_argument('--max-min', type=float, default=120); ap.add_argument('--cap', type=int, default=9200); ap.add_argument('--cfg', default=''); ap.add_argument('--lag', type=int, default=125); ap.add_argument('--record', action='store_true'); ap.add_argument('--only', default='', help='just these games, e.g. 1,6,16')
     a = ap.parse_args(); os.makedirs(OUT, exist_ok=True); env = dict(os.environ, PYTHONIOENCODING='utf-8', OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS='1', MKL_NUM_THREADS='1')
     for kv in a.set: k, v = kv.split('=', 1); env[k] = v
     W = []
     gd = os.path.join(OUT, a.name + '.games'); shutil.rmtree(gd, ignore_errors=True); os.makedirs(gd); env['XR_GAMES'] = f'{gd}:{a.games}'     # who plays which game (names only)
+    if a.only:
+        want = {int(x) for x in a.only.split(',')}; env['XR_GAMES'] = f'{gd}:{max(want)}'; a.games = len(want)
+        for i in range(1, max(want) + 1):
+            if i not in want: open(os.path.join(gd, str(i)), 'w').close()
     for k in range(a.workers):
         base = os.path.join(OUT, f'{a.name}.w{k}'); shutil.copyfile(os.path.join(BOT, 'memory.json'), base + '.mem.json'); lf = open(base + '.log', 'w', encoding='utf-8'); port = a.port0 + k
         q = f'skin=orig&app=1&fw=320&course=real&step=50&stepj=10&lag={a.lag}&lagj=15&show=0&cfg=CSEED:{a.seed0},CAP:{round(a.cap * K + RUNUP)}' + (',' + a.cfg if a.cfg else '') + a.query
@@ -47,7 +51,7 @@ def main():
         if sum(len(w[3]['runs']) for w in W if w[3]) >= a.games: break
         fr = sum(w[3]['frames'] for w in W if w[3])
         if fr != seen[0]: seen = [fr, time.time()]
-        elif time.time() - seen[1] > 90 and fr: print('WARNING: no pictures for 90 s', flush=True); break
+        elif time.time() - seen[1] > 150 and fr: print('WARNING: no pictures for 150 s', flush=True); break
         if all(w[2].poll() is not None for w in W): break
     for w in W: stop(w)
     runs = [r for k, w in enumerate(W) if w[3] for r in w[3]['runs']]; runs.sort(key=lambda r: r.get('game') or 0)

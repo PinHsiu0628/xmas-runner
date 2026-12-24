@@ -261,6 +261,14 @@ function grab(now) {
   }
   // sx: where Santa's body centre really is in this picture (for the bench's aim report only)
   const sxTrue = scr(W.camera, G.px, 0.9, 0, fw, fh)[0];
+  // where ice blocks are in the picture (testbench.py ice_as_app: seen as obstacles, as in the App)
+  const ice = [];
+  for (const o of XR.ent.obstacles) {
+    const z = o.d - G.dist;
+    if (o.kind !== 'ice' || !o.alive || z < -8 || z > 90) continue;
+    const w2 = o.hw / 0.85, a = scr(W.camera, o.x - w2, 0, -z, fw, fh), b = scr(W.camera, o.x + w2, 0, -z, fw, fh), c = scr(W.camera, o.x, w2 * 1.3, -z, fw, fh), e = scr(W.camera, o.x, 0, -z + 1.2, fw, fh);
+    ice.push([a[0], c[1], b[0], e[1]].map((v) => Math.round(v)));
+  }
   // the hazard answer for this picture, to measure the hazard network while it plays (bench only)
   let hzHex = '';
   if (G.state === 'playing') {
@@ -276,7 +284,7 @@ function grab(now) {
   const ct = (window.__capT = window.__capT || [0, 0, 0, 0]);
   ct[0]++; ct[1] += tc1 - tc0; ct[2] += tc2 - tc1; ct[3] += performance.now() - tc2;
   return fetch(`/bot/frame?w=${fw}&h=${fh}&t=${(now / 1000).toFixed(4)}&dbg=${SHOW ? 1 : 0}&px=${G.px.toFixed(3)}&sx=${sxTrue.toFixed(2)}&vx=${G.vx.toFixed(2)}`,
-    { method: 'POST', body: img.data.buffer, headers: { 'X-Truth': JSON.stringify({ o: truth, sp: +G.speed.toFixed(2), sh: G.timers.shield > 0 ? 1 : 0 }), 'X-Hz': hzHex } })
+    { method: 'POST', body: img.data.buffer, headers: { 'X-Truth': JSON.stringify({ o: truth, sp: +G.speed.toFixed(2), sh: G.timers.shield > 0 ? 1 : 0 }), 'X-Hz': hzHex, 'X-Ice': JSON.stringify(ice) } })
     .then((r) => r.json())
     .then((res) => {
       busy = false; sent++;

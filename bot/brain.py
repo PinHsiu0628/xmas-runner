@@ -141,12 +141,17 @@ HZ2_TW = float(os.environ.get('XR_HZ2_TW', 300.0))
 HZ2_NEAR = float(os.environ.get('XR_HZ2_NEAR', 0.6))
 HZ2_PF = float(os.environ.get('XR_HZ2_PF', 0.5))
 # sideways speed the plan may count on (u per second): on the App he really moved at most 3.5 - 4.3
-# over 0.1 s (98th percentile 2.8 - 3.4); planning with 5 made last-moment dodges he could not do
+# over 0.1 s, but only because the plans never asked for more. Measured from the mouse (12/24,
+# realdata/motion.py): Santa follows it after 0.13 s with no lag, up to 7.6. 7 is what he can do
 HZ2_VLAT = float(os.environ.get('XR_HZ2_VLAT', 3.5))
 # keep the way chosen a moment ago (re-planned from where he is) unless the new best is cheaper by
 # this much: two nearly equal ways must not make him swing from side to side frame after frame
 HZ2_SWITCH = float(os.environ.get('XR_HZ2_SWITCH', 60.0))
 HZ2_BIG = 1e5
+# when no way is clean (a tight pair of obstacles), the least bad one changes with every small wobble
+# of the map, and each change of mind costs 0.05-0.1 s of the dodge. The last way is then kept unless
+# its worst moment is more than this much worse than the best way's. 0 = off
+HZ2_KEEP = float(os.environ.get('XR_HZ2_KEEP', 0))
 # a move of d columns in 0.05 s costs this * d^2: with a high top speed allowed (HZ2_VLAT) the plan would
 # wait on the far side and dash at the last moment; this makes it drift towards the next way out early,
 # and keeps the dash for when nothing else is left. 0 = off
@@ -2649,6 +2654,20 @@ class Brain:
         return Bv
 
     @staticmethod
+    def _route_worst(route, P, kmax, nk):
+        """the worst danger a given way meets over steps 1..nk-1, columns passed through included"""
+        w = 0.0
+        for k in range(nk - 1):
+            a, b = route[k], route[k + 1]
+            if abs(b - a) > kmax[k]:
+                return float('inf')
+            w = max(w, float(P[k + 1, b]))
+            if abs(b - a) >= 2:
+                lo, hi = sorted((a, b))
+                w = max(w, float(np.minimum(P[k], P[k + 1])[lo + 1:hi].max()))
+        return w
+
+    @staticmethod
     def _route_cost(route, cost, sweep_hz, lam, kmax, mu=None):
         """what _dp_hz charges for a given way (inf if it moves faster than kmax allows)"""
         tot = 0.0
@@ -2787,10 +2806,12 @@ class Brain:
         nk = int(nearm.sum())
         sweep = sweep0
         self.dbg_corridor = None
+        near_worst = None
         Pn = Hs.astype(np.float64).copy()
         Pn[0] = 0.0
         if nk >= 2 and (Pn[:nk] >= HZ2_PF).any():
             worst = float(self._dp_worst(Pn, kmax, nk)[c])
+            near_worst = worst
             th = max(HZ2_PF, worst + 1e-6)
             forb = (Pn > th) | ((Pn >= HZ2_PF) & (th <= HZ2_PF))
             forb &= nearm[:, None]
@@ -2808,7 +2829,10 @@ class Brain:
         self.dbg_kept = False
         if prev_route is not None and len(prev_route) == n and prev_route != path:
             cp_ = self._route_cost(prev_route, cost, sweep, lam, kmax, mu)
-            if cp_ <= Jv[c] + HZ2_SWITCH:
+            keep = cp_ <= Jv[c] + HZ2_SWITCH
+            if not keep and HZ2_KEEP > 0 and near_worst is not None and near_worst >= HZ2_PF:
+                keep = self._route_worst(prev_route, Pn, kmax, nk) <= near_worst + HZ2_KEEP
+            if keep:
                 path = prev_route
                 self.dbg_kept = True
         self.path_prev_hz = (t, st, path)

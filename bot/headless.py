@@ -106,6 +106,13 @@ def main():
                 last_frames, last_change = frames, time.time()
             elif time.time() - last_change > 40:
                 print(time.strftime('%H:%M:%S'), 'no frames for 40 s: reloading', flush=True)
+                # a full machine can lose Chrome's graphics process for good: start Chrome afresh
+                if browser is not None:
+                    try:
+                        browser.close()
+                    except Exception:
+                        pass
+                    browser = None
                 load(a.width, a.height, url)
                 last_change = time.time()
         if browser is not None:
