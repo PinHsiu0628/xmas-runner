@@ -34,6 +34,10 @@ GAIN = float(os.environ.get('BENCH_GAIN', '1'))
 GX0 = [None]                                       # where the last press went down
 
 
+HASHLOG = os.environ.get('XR_HASHLOG')
+PROF = __import__('cProfile').Profile() if os.environ.get('XR_PROFILE') else None
+
+
 def stretch(acts):
     out = []
     for a in acts:
@@ -114,6 +118,8 @@ class Bench:
         if st == 'playing':
             if self.cur is None:
                 self.cur = {'start': time.time(), 'dist': 0, 'hits': 0, 'cans': 0}
+            self.cur['pieces'] = d.get('pieces')
+            self.cur['game'] = d.get('game')
             self.cur.update(dist=d.get('dist', 0), hits=d.get('hits', 0), cans=d.get('cans', 0),
                             energy=d.get('en'), gifts=d.get('gifts', 0))
         elif st in ('over', 'dying') and self.cur is not None:
@@ -130,11 +136,17 @@ class Bench:
         """Explain a hit from the AI's recent decisions: seen too late, judged harmless, planned
         through it, or steered too slowly."""
         th = h['now']
+        if self.cur is not None:
+            self.cur.setdefault('hit_list', []).append([h['kind'], round(float(self.cur.get('dist', 0))), round(float(h['px']), 2), round(float(h['x']), 2), round(float(h['hw']), 2)])
         u0, u1 = (h['x'] - h['hw']) / h['rw'], (h['x'] + h['hw']) / h['rw']
         tr_ = [e for e in self.brain.trace if th - 2.0 <= e[0] <= th]
         if not tr_:
             log(f"撞到 {h['kind']}（u {u0:+.2f}…{u1:+.2f}）：AI 沒在駕駛")
             return
+        if os.environ.get('XR_HITDUMP'):       # every hit's last 2 s of plans, for hitlook.py
+            import pickle
+            with open(os.environ['XR_HITDUMP'], 'ab') as hf:
+                pickle.dump({'h': dict(h), 'trace': [tuple(e[:4]) + (e[5], e[6], e[7]) + tuple(e[8:]) for e in tr_], 'fit': np.polyfit(np.array(self.upairs[-600:])[:, 0], np.array(self.upairs[-600:])[:, 1], 1).tolist() if len(self.upairs) > 50 else None}, hf)
         first = None
         pb = None
         for e_ in tr_:
@@ -383,7 +395,18 @@ class Handler(SimpleHTTPRequestHandler):
             if SANTA_ORACLE and 'sx' in q:
                 BENCH.brain.santa_oracle = float(q['sx'][0])
             t0 = time.perf_counter()
+            if PROF is not None:
+                PROF.enable()
             acts, info = BENCH.brain.step(frame, t)
+            if PROF is not None:
+                PROF.disable()
+                if len(BENCH.ms) == 700:
+                    PROF.dump_stats(os.environ['XR_PROFILE'])
+            if HASHLOG:      # XR_HASHLOG=file: to find where two runs of the same game part
+                import zlib
+                with open(HASHLOG, 'a') as hf:
+                    hf.write(f"{t:.4f} {zlib.crc32(body):08x} {q.get('px', ['?'])[0]} {BENCH.brain.santa.x:.4f} {acts}\n")
+                if len(BENCH.ms) < 40: np.save(f'{HASHLOG}.{len(BENCH.ms)}.npy', frame)
             if PAD != (0, 0):
                 acts = [dict(a, y=min(h - 1.0, max(0.0, a['y'] - PAD[0]))) if 'y' in a else a for a in acts]
             if GAIN != 1.0:
@@ -451,9 +474,26 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({'ok': True, 'n': BENCH.nsample})
         if u.path == '/bot/reset':
             BENCH.save()
+            np.random.seed(0)                # the road finder draws at random: the same numbers every game
             BENCH.brain = Brain(memory=BENCH.brain.export(), log=log, seg=SEG, haz=HAZ)
-            return self._json({'ok': True})
+            return self._json(dict({'ok': True}, **(next_game() if 'next=1' in u.query else {})))
         self.send_error(404)
+
+
+def next_game():
+    """XR_GAMES=folder:N  several benches share games 1..N: each takes the next one nobody has."""
+    g = os.environ.get('XR_GAMES')
+    if not g:
+        return {}
+    d, n = g.rsplit(':', 1)
+    for i in range(1, int(n) + 1):
+        try:
+            os.close(os.open(os.path.join(d, str(i)), os.O_CREAT | os.O_EXCL))
+            return {'game': i}
+        except FileExistsError:
+            pass
+    BENCH.no_more = True
+    return {'done': True}
 
 
 def main():

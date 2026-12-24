@@ -102,8 +102,12 @@ PLAN_V = int(os.environ.get('XR_PLAN', 2))
 # XR_IMIT=1: where to steer comes from the imitation network (imitate/imit.pt, learned from a
 # person playing the real game) instead of the planner; everything else (finding Santa,
 # calibration, how the mouse moves him) stays the same. XR_IMIT_HOR: how far ahead it looks.
-IMIT = os.environ.get('XR_IMIT', '0') == '1'
+IMIT = os.environ.get('XR_IMIT', '0') == '1' or float(os.environ.get('XR_IMIT_PREF', 0)) > 0
 IMIT_PT = os.environ.get('XR_IMIT_PT')
+# XR_IMIT_PREF=w: the imitation network only leans the planner's choice (cost w per u away from its wish, a
+# sure hurt costs 1000) and never steers. XR_SAFE=1: every target passes safety.py before the mouse moves
+IMIT_PREF = float(os.environ.get('XR_IMIT_PREF', 0))
+SAFE_ON = os.environ.get('XR_SAFE', '0') == '1'
 IMIT_HOR = float(os.environ.get('XR_IMIT_HOR', '0.4'))
 # the near guard: when a thing's foot reaches his feet = rows ahead / road speed (measured on the
 # App recordings: median error -0.06 .. 0.00 s, where "one row less" was 0.07 - 0.13 s early); it
@@ -143,6 +147,11 @@ HZ2_VLAT = float(os.environ.get('XR_HZ2_VLAT', 3.5))
 HZ2_SWITCH = float(os.environ.get('XR_HZ2_SWITCH', 60.0))
 HZ2_BIG = 1e5
 # planned moments: HZ2_DT1 apart for the first HZ2_T1 s after the commands arrive, then 0.1 s
+# how far out his body centre can get before anything is learned. It was 1.22: the plan then went
+# round the outside of walls that reach the road side, where he cannot go, and he ran into them
+CAL_V2 = os.environ.get('XR_CAL2', '1') == '1'
+LAT0 = 0.13          # delay to start from when it could not be measured (the phone window: 0.13 s)
+HARD0 = float(os.environ.get('XR_HARD0', 1.22))
 SANTA_NN = os.environ.get('XR_SANTA_NN', '1') == '1'   # find Santa by the network first, colour second (12/23: bench 53 -> 39 hits)
 HZ2_TMAX = os.environ.get('XR_HZ2_TMAX', '1') == '1'   # moments between map rows take the worse row (with SANTA_NN: 39 -> 33)
 HZ2_DT1 = float(os.environ.get('XR_HZ2_DT1', 0.05))
@@ -1143,6 +1152,10 @@ class Brain:
         self.size = None
         self.view = Viewport()
         self.imit = None
+        self.safety = None
+        if SAFE_ON:
+            from safety import Safety
+            self.safety = Safety()
         if IMIT:
             from imitate.policy import Imitator, Oracle, DEFAULT as IMIT_DEFAULT
             if os.environ.get('XR_IMIT_ORACLE'):
@@ -1228,10 +1241,11 @@ class Brain:
         self.cmds = []
         self.gain = 1.0
         self.lat = 0.10
+        self.lat_known = False
         # how far out Santa can go, per side (0 = left, 1 = right): soft = known to be fine,
         # hard = where the game stops him (learnt when he gets stuck), seen = furthest seen
         self.soft = [0.8, 0.8]
-        self.hard = [U_MAX - 0.03, U_MAX - 0.03]
+        self.hard = [HARD0, HARD0]
         self.seen_u = [0.0, 0.0]
         self.blk_n = 0
         self.t_prev = None
@@ -2744,11 +2758,18 @@ class Brain:
             # the way chosen a moment ago, from where he is now
             cp_all = np.interp(tt, pp[1], np.array(pp[2], np.float64))
             prev_route = [int(np.clip(round(c_now), 0, NC - 1))] + [int(round(c)) for c in cp_all[1:]]
+        if IMIT_PREF > 0 and self.imit is not None:
+            xi = self.imit.target(t, IMIT_HOR)
+            if xi is not None:
+                ui = float(self.road.u_at(float(np.clip(xi, 0.03, 0.97)) * w, yf))
+                near_ = np.clip(1.0 - np.abs(st + self.lat - IMIT_HOR) / 0.3, 0.0, 1.0)
+                cost += IMIT_PREF * near_[:, None] * np.abs(COL_U - ui)[None, :]
         cost *= wk[:, None]                # costs per 0.1 s, whatever the step
         cost += np.where(au > hard, 1e6, 0.0)[None, :]
         sweep0 = hurt * wk[:, None]
         self.dbg_cost = cost
         self.hz_grid = Hs.astype(np.float16)
+        self.hz_t = t
         kmax = np.maximum(1, np.round(HZ2_VLAT * np.diff(st) / DU)).astype(int)
         lam = HZ_LAM
         c = int(np.clip(round(c_now), 0, NC - 1))
@@ -2876,6 +2897,16 @@ class Brain:
             th = c['x0'] + 0.5 * moved
             cross = [tt for (tt, x) in c['log'] if tt > c['tm'] and (x - th) * np.sign(moved) >= 0]
             lat = (cross[0] - c['tm']) if cross else 0.1
+            if CAL_V2 and cross:
+                # the answer came somewhere between the last picture where he had not moved yet and the
+                # first where he had. A quick jump can hide him for 0.3 s: then that says next to nothing
+                # (it was once taken for a delay of 0.45 s, and every plan after it was that late), and
+                # what was known before is kept, inside the limits the two pictures give
+                a_ = max([tt - c['tm'] for (tt, x) in c['log'] if tt < cross[0] and (x - th) * np.sign(moved) < 0] + [0.0])
+                lat = 0.5 * (a_ + lat) if lat - a_ < 0.12 else float(np.clip(self.lat if self.lat_known else LAT0, a_, lat))
+            self.lat_known = True
+            if os.environ.get('XR_CALDBG'):
+                self.log('CAL ' + ' '.join('%.3f:%.1f' % (tt - c['tm'], x - c['x0']) for (tt, x) in c['log']) + ' | D %.1f' % D)
             self.gain = self.g_cal = float(g)
             self.cal_saved = False
             self.g_num = self.g_den = 0.0
@@ -3076,6 +3107,7 @@ class Brain:
             if sv and 0.25 <= sv.get('gain', 0) <= 4 and 0 <= sv.get('lat', -1) <= 0.6:
                 self.gain = self.g_cal = float(sv['gain'])
                 self.lat = float(sv['lat'])
+                self.lat_known = True
                 self.calibrated = True
                 self.cal_saved = True
                 self.log(f'用上次這個畫面大小的校正：比例 {self.gain:.2f}、延遲 {self.lat * 1000:.0f} ms（不準會自動重校）')
@@ -3316,13 +3348,20 @@ class Brain:
                 self._refine_gain(t)
                 u_t = float(np.clip(COL_U[0] + target * DU, -self.hard[0], self.hard[1]))
                 xt = self.road.x_at(u_t, self.santa.yfeet)
-                if self.imit is not None:
+                src, u_plan = 'plan', u_t
+                if self.imit is not None and IMIT_PREF <= 0:
                     xi = self.imit.target(t, IMIT_HOR)
                     if xi is not None:
+                        src = 'imit'
                         xt = float(np.clip(xi, 0.03, 0.97)) * w
                         info['imit'] = round(xi, 3)
                         u_t = float(self.road.u_at(xt, self.santa.yfeet))
                 x_pred = self.santa.x + self.gain * pend
+                if self.safety is not None and getattr(self, 'hz_t', None) == t:
+                    u_t = self.safety.check(src, u_t, float(self.road.u_at(x_pred, self.santa.yfeet)), self.hz_grid, self.path_st, self.hard,
+                                            HZ2_VLAT, STEER_TAU, min(STEER_VMAX, max(HZ2_VLAT, 1.0)), COL_U, {'plan': u_plan} if src != 'plan' else {})
+                    xt = self.road.x_at(u_t, self.santa.yfeet)
+                    info['safe'] = self.safety.log
                 vmax = STEER_VMAX * max(4.0, self.road.hw(self.santa.yfeet))     # px per second
                 kf = 1.0 - math.exp(-dt / STEER_TAU) if STEER_TAU > 0 else 0.85
                 dx = float(np.clip((xt - x_pred) / self.gain * kf, -vmax * dt / self.gain, vmax * dt / self.gain))
@@ -3347,7 +3386,7 @@ class Brain:
                 # a limit that is never met again slowly fades, so one wrong reading does not
                 # fence him in for the rest of the run (a real one is found again at once)
                 for k_ in (0, 1):
-                    self.hard[k_] = min(U_MAX - 0.03, self.hard[k_] + 0.003 * dt)
+                    self.hard[k_] = min(HARD0, self.hard[k_] + 0.003 * dt)
                 info['danger'] = danger
                 tl = []
                 for tr in self.tracks:

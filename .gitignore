@@ -36,3 +36,11 @@ __pycache__/
 
 # ---- 手機錄的原始影片（約 1 GB，個人遊玩畫面）
 /source/ScreenRecording_*
+# measured from private recordings (rebuilt by the scripts next to them)
+/bot/realdata/tmp/
+/bot/realdata/hud/
+/bot/realdata/maps/
+/bot/realdata/santa/
+/bot/realdata/hud_ocr
+/bot/realdata/objects*.json
+/bot/validation/runs/

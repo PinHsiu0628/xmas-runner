@@ -1,0 +1,93 @@
+'use strict';
+// &course=real: courses built from pieces measured on recordings of the phone App (which itself joins
+// ready-made pieces at random), with the App's rules: 90 battery, every touch costs 36, cans +5,
+// 1.5x skate rush for 5 s, and the last seconds of the opening shield. Test bench only.
+//   &cfg=CSEED:n     which courses (game k of a page is always the same course)          CAP:11300     end a game after this many units (10 km)
+//   &piece=921|974|<index>  start each game with this piece          &vary=1  mirror, squeeze, shift
+(function (XR) {
+  const P = new URLSearchParams(location.search);
+  if (P.get('course') !== 'real') return;
+  const { C, U, models: md, ent: E } = XR;
+  const rq = new XMLHttpRequest(); rq.open('GET', 'bot/realdata/course.json', false); rq.send();
+  const DATA = JSON.parse(rq.responseText), K = DATA.units_per_m, UX = DATA.units_per_u;
+  const own = {};                                    // numbers set by &cfg= win over these
+  for (const kv of (P.get('cfg') || '').split(',')) own[kv.split(':')[0]] = 1;
+  const set = (o) => { for (const k in o) if (!own[k]) C[k] = o[k]; };
+  set({ ENERGY_MAX: 90, DRAIN_M: 66, CAN_VALUE: 5, RUSH_MUL: 1.5, T_RUSH: 5, SKATE_NEED: 14, PX: 5.4, DMG: 36, RUNUP: 230, CAP: 0 });
+  // the App's games begin with a dash (to 800 m) and a shield (to ~890 m): here RUNUP units of empty
+  // road under the shield, in which the AI finds Santa and calibrates. The score counts from there.
+  set({ START_SHIELD: C.RUNUP / C.SPEED });
+  const VARY = +(P.get('vary') || 0), FIRST = P.get('piece');
+  const unit = (x0, x1, d, n, add) => { const w = (x1 - x0) / n; for (let i = 0; i < n; i++) add(x0 + i * w, x0 + (i + 1) * w, d); };
+  // obstacle parts stand side by side, each hurts on its own (as in the App: two at once = -36 -36)
+  function put(o, d0, mir, sq, dx) {
+    let [kind, m, u0, u1] = o;
+    if (mir) [u0, u1] = [-u1, -u0];
+    const d = d0 + m * K * sq, x0 = U.clamp(u0 * UX + dx, -6.6, 6.6), x1 = U.clamp(u1 * UX + dx, -6.6, 6.6), x = (x0 + x1) / 2, w = x1 - x0;
+    const n0 = E.obstacles.length;
+    if (kind === 'wall') E.addBarrier(x, d, w);
+    else if (kind === 'spikes') unit(x0, x1, d, Math.max(1, Math.round(w / 2.95)), (a, b, dd) => E.addSpikes(a, b, dd));
+    else if (kind === 'fence') unit(x0, x1, d, Math.max(1, Math.round(w / 2.1)), (a, b, dd) => {
+      const obj = md.hollowFence(b - a); obj.position.set((a + b) / 2, 0, -dd); XR.world.world.add(obj);
+      E.obstacles.push({ kind: 'fence', obj, x: (a + b) / 2, d: dd, hw: (b - a) / 2 - 0.08, hd: 0.45, alive: true, colors: [0xffffff, 0x8a929c, 0xffffff] });
+    });
+    else if (kind === 'ice') {
+      const obj = md.iceRock(w); obj.position.set(x, 0, -d); XR.world.world.add(obj);
+      E.obstacles.push({ kind: 'ice', obj, x, d, hw: w / 2 * 0.85, hd: 0.7, alive: true, colors: [0x9fd8ff, 0xffffff, 0x5ab0f0] });
+    } else if (kind === 'flame') E.addFlamer(U.clamp(x, -4.4, 4.4), d, U.rand(2.3, 2.9), U.sign() * U.rand(1.6, 2.4), Math.random() * 6.28);
+    else if (kind === 'saw') E.addSaw(d, -5.6, 5.6, U.rand(2.2, 3.2), Math.random() * 6.28);
+    else E.addPickup(kind, U.clamp(x, -5.2, 5.2), d);
+    for (let i = n0; i < E.obstacles.length; i++) { E.obstacles[i].dmg = C.DMG; if (E.obstacles[i].fireDmg) E.obstacles[i].fireDmg = C.DMG; }
+  }
+  // Some measured pieces, and some joins, leave no way through (a wall read too wide by a few pixels, two
+  // rows too close); people run 14 km in the App, so its own courses always have one. A player who sees
+  // everything and moves WAY_V u/s at skating speed must get through, or another piece is drawn.
+  const NX = 109, X0 = -C.PX, DX = 2 * C.PX / (NX - 1), WAY_V = 5, STEP = 0.5, BODY = (C.PH || 0.55) + 0.05;
+  const HD = { wall: 0.55, spikes: 0.6, fence: 0.45, ice: 0.7 };
+  function passes(ok, objs, len, mir, sq, dx) {
+    const n = Math.ceil(len / STEP) + 1, blk = [];
+    for (const [k, m, a, b] of objs) {
+      if (!(k in HD)) continue;
+      const u0 = U.clamp((mir ? -b : a) * UX + dx, -6.6, 6.6) - BODY, u1 = U.clamp((mir ? -a : b) * UX + dx, -6.6, 6.6) + BODY, d = m * K * sq;
+      for (let q = Math.max(0, Math.floor((d - HD[k] - 0.3) / STEP)); q <= Math.ceil((d + HD[k] + 0.3) / STEP); q++) (blk[q] = blk[q] || []).push([u0, u1]);
+    }
+    let now = ok.slice(), acc = 0; const mv = WAY_V * UX * STEP / (C.SPEED * C.RUSH_MUL) / DX;
+    for (let q = 0; q < n; q++) {
+      acc += mv; const m = Math.floor(acc); acc -= m;
+      const nx = new Uint8Array(NX); let any = 0;
+      for (let i = 0; i < NX; i++) {
+        let v = 0; for (let j = Math.max(0, i - m); j <= Math.min(NX - 1, i + m) && !v; j++) v = now[j];
+        if (v && blk[q]) { const x = X0 + i * DX; for (const [a, b] of blk[q]) if (x > a && x < b) { v = 0; break; } }
+        nx[i] = v; any |= v;
+      }
+      if (!any) return null;
+      now = nx;
+    }
+    return now;
+  }
+  const sp = E.spawner;
+  sp.reset = function () {
+    this.games = XR.gameNo || (this.games || 0) + 1;      // gameNo: the bench hands the games out
+    let a = ((C.CSEED || Math.floor(Math.random() * 1e6)) * 1000 + this.games) >>> 0;
+    this.rng = () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), a | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    this.cursor = C.RUNUP + 14; this.archIdx = 0; this.k = 0; this.last = -1; this.names = []; this.ok = new Uint8Array(NX).fill(1); this.redrawn = 0;
+    XR.game.timers.shield = C.START_SHIELD;
+  };
+  sp.update = function (dist) {
+    while (this.archIdx * 283 + 283 < dist + C.AHEAD) { this.archIdx++; }
+    while (this.cursor < dist + C.AHEAD) this.own(() => {
+      const L = DATA.pieces, first = this.k === 0 && FIRST; let i, mir, sq, dx, ok = null;
+      for (let tries = 0; !ok; tries++) {
+        if (first && tries < 20) i = FIRST in DATA.named ? DATA.named[FIRST] : +FIRST;
+        else do { i = Math.floor(Math.random() * DATA.n); } while (i === this.last);
+        const v = VARY || (first && P.get('vary') !== '0');
+        mir = v && Math.random() < 0.5; sq = v ? U.rand(0.92, 1.2) : 1; dx = v ? U.rand(-0.35, 0.35) : 0;
+        ok = passes(this.ok, L[i].objects, L[i].len * K * sq, mir, sq, dx);
+        if (!ok) { this.redrawn++; if (tries > 60) ok = new Uint8Array(NX).fill(1); }
+      }
+      this.ok = ok;
+      for (const o of L[i].objects) put(o, this.cursor, mir, sq, dx);
+      this.cursor += L[i].len * K * sq; this.k++; this.last = i; this.names.push(i);
+    });
+  };
+})(window.XR);

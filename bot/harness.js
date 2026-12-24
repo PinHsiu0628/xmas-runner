@@ -8,7 +8,7 @@ const P = new URLSearchParams(location.search);
 // can take them): a slow computer then plays like a fast one, e.g. ~20 pictures per game second
 // like the Mac does with the phone, and &lag= (real ms) makes up the phone's delay
 const TS = +(P.get('ts') || 1);
-const gnow = () => performance.now() * TS;
+const gnow = () => (P.get('step') ? fakeNow : performance.now() * TS);
 const LAG = +(P.get('lag') || 0);        // extra input delay in ms (to imitate iPhone Mirroring)
 const AUTO = P.get('auto') !== '0';      // start the next run automatically
 const FW = +(P.get('fw') || 480);        // width of the frames sent to the AI
@@ -24,15 +24,51 @@ const DATA_HZ = +(P.get('hz') || 3);     // pictures per second in data mode
 // and would he pick something up there.
 const HAZ = P.get('haz') === '1';
 const HSTEPS = Math.max(1, +(P.get('steps') || 6));   // game ticks of 1/60 s per picture
-let fakeNow = performance.now();
-const clock = () => (HAZ ? fakeNow : performance.now());
+// &step=50: the game's clock stands still while the AI thinks. Every picture is then exactly this many
+// ms of game time (+- &stepj=) after the last one, and every move takes effect &lag= (+- &lagj=) ms of
+// game time later, however fast or busy the computer is: results repeat, several can run at once.
+const STEP = +(P.get('step') || 0), STEPJ = +(P.get('stepj') || 0), LAGJ = +(P.get('lagj') || 0);
+let fakeNow = STEP ? 1000 : performance.now(), stepShoot = false, stepWait = null, stepActs = [], stepTick = null, stepHold = !!STEP;
+const stepTimers = [];
+if (STEP) {   // the game's own timers and chance follow the game's clock too
+  const st0 = window.setTimeout.bind(window);
+  window.setTimeout = (f, ms, ...a) => (ms >= 60 ? (stepTimers.push({ at: fakeNow + ms, f: () => f(...a) }), 0) : st0(f, ms, ...a));
+}
+let stepRnd = null;   // the clock's own numbers
+function stepSeed(n) {
+  let b = (n * 104729 + 7) >>> 0;
+  stepRnd = () => { b = (Math.imul(b, 1664525) + 1013904223) >>> 0; return (b >>> 8) / 16777216; };
+  let a = (n * 7919 + 12345) >>> 0;
+  Math.random = () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), a | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+const clock = () => (HAZ || STEP ? fakeNow : performance.now());
 
 // A preview window that is not on screen may get requestAnimationFrame only a few times a
 // second, which slows the whole game down. Timers keep running, so drive the frames from one.
 if (TICK && !HAZ) {
   let queue = [];
   window.requestAnimationFrame = (cb) => { queue.push(cb); return queue.length; };
-  setInterval(() => { const cbs = queue; queue = []; const now = gnow(); for (const cb of cbs) cb(now); }, 1000 / 60);
+  const run = () => { const cbs = queue; queue = []; const now = gnow(); for (const cb of cbs) cb(now); };
+  if (!STEP) setInterval(run, 1000 / 60);
+  else (async () => {
+    for (let k = 0; ; k++) {
+      if (stepHold) { stepShoot = false; await new Promise((r) => setTimeout(r, 5)); k = -1; run(); continue; }
+      const len = STEP + STEPJ * (2 * stepRnd() - 1), n = Math.max(1, Math.round(len / 12.5));
+      for (let i = 0; i < n; i++) {
+        fakeNow += len / n;
+        while (stepActs.length && stepActs[0].at <= fakeNow) stepActs.shift().run();
+        for (let j = stepTimers.length - 1; j >= 0; j--) if (stepTimers[j].at <= fakeNow) stepTimers.splice(j, 1)[0].f();
+        stepShoot = i === n - 1;
+        run();
+      }
+      if (stepWait) {
+        const w = stepWait, lag = LAG + LAGJ * (2 * stepRnd() - 1), t0 = fakeNow; stepWait = null;
+        const acts = await w;
+        if (acts) stepActs.push({ at: Math.max(t0 + lag, stepActs.length ? stepActs[stepActs.length - 1].at : 0), run: () => apply(acts) });
+      } else await new Promise((r) => setTimeout(r, 0));
+      if (stepTick && k % 5 === 4) await stepTick();
+    }
+  })();
 }
 
 const until = (fn) => new Promise((res) => { const id = setInterval(() => { if (fn()) { clearInterval(id); res(); } }, 50); });
@@ -145,6 +181,7 @@ W.renderer.render = function (scene, camera) {
     hazCapture(camera);
     return;
   }
+  if (STEP && !stepShoot) return;
   render0(scene, camera);
   const now = gnow();
   if (G.lastHitT !== hitSeen) {
@@ -171,9 +208,10 @@ W.renderer.render = function (scene, camera) {
     sample(now, scene, camera);
     return;
   }
-  if (busy || now - last < 1000 / FPS) return;
+  if (busy || (!STEP && now - last < 1000 / FPS)) return;
   last = now;
-  grab(now);
+  const w = grab(now);
+  if (STEP) stepWait = w;
 };
 
 // CSS transitions and animations stand still while the preview window is off screen (the HUD
@@ -237,15 +275,16 @@ function grab(now) {
   // how long each part of a capture takes (read by bot/imitate/probe.py)
   const ct = (window.__capT = window.__capT || [0, 0, 0, 0]);
   ct[0]++; ct[1] += tc1 - tc0; ct[2] += tc2 - tc1; ct[3] += performance.now() - tc2;
-  fetch(`/bot/frame?w=${fw}&h=${fh}&t=${(now / 1000).toFixed(4)}&dbg=${SHOW ? 1 : 0}&px=${G.px.toFixed(3)}&sx=${sxTrue.toFixed(2)}&vx=${G.vx.toFixed(2)}`,
+  return fetch(`/bot/frame?w=${fw}&h=${fh}&t=${(now / 1000).toFixed(4)}&dbg=${SHOW ? 1 : 0}&px=${G.px.toFixed(3)}&sx=${sxTrue.toFixed(2)}&vx=${G.vx.toFixed(2)}`,
     { method: 'POST', body: img.data.buffer, headers: { 'X-Truth': JSON.stringify({ o: truth, sp: +G.speed.toFixed(2), sh: G.timers.shield > 0 ? 1 : 0 }), 'X-Hz': hzHex } })
     .then((r) => r.json())
     .then((res) => {
       busy = false; sent++;
       rtt.push(performance.now() - t0); if (rtt.length > 60) rtt.shift();
       const run = () => apply(res.a || []);
-      if (LAG > 0) setTimeout(run, LAG); else run();
+      if (STEP) { /* the stepper applies them */ } else if (LAG > 0) setTimeout(run, LAG); else run();
       dbg = res.d; info = res.i || {};
+      return res.a || [];
     })
     .catch(() => { busy = false; });
 }
@@ -651,18 +690,33 @@ function draw() {
 draw();
 
 // ---------------------------------------------------------------- score report + auto restart
-let hits = 0, lastHit = G.lastHitT, overSince = 0;
-setInterval(() => {
+let hits = 0, lastHit = G.lastHitT, overSince = 0, games = 0;
+function report() {
   if (G.lastHitT !== lastHit) { if (G.state === 'playing' || G.state === 'dying') hits++; lastHit = G.lastHitT; }
-  if (G.state === 'menu' && AUTO) document.getElementById('startBtn').click();
+  if (!STEP && G.state === 'menu' && AUTO) document.getElementById('startBtn').click();
   if (G.state === 'playing' && G.time < 0.5) hits = 0;
-  if (G.state === 'over') {
+  if (!STEP && G.state === 'over') {
     overSince = overSince || performance.now();
     if (AUTO && performance.now() - overSince > 2500) { overSince = 0; document.getElementById('againBtn').click(); }
   } else overSince = 0;
-  fetch('/bot/telemetry', {
+  return fetch('/bot/telemetry', {
     method: 'POST',
-    body: JSON.stringify({ st: G.state, dist: G.dist, en: G.energy, hits, cans: G.cans, gifts: G.gifts, reason: G.overReason }),
+    body: JSON.stringify({ st: G.state, dist: G.dist, en: G.energy, hits, cans: G.cans, gifts: G.gifts, reason: G.overReason, pieces: XR.ent.spawner.names || null, game: games }),
   }).catch(() => {});
-}, 250);
+}
+if (!STEP) setInterval(report, 250);
+else {
+  // every game starts from the same state: a fresh AI, its own chance numbers
+  const next = async () => {
+    stepHold = true; stepActs.length = 0; stepWait = null; if (pressed) apply([{ type: 'up' }]);
+    const nx = await fetch('/bot/reset?next=1', { method: 'POST' }).then((r) => r.json()).catch(() => ({}));
+    if (nx.done) return;                 // no games left: stand still
+    const first = games === 0; games = XR.gameNo = nx.game || games + 1; fakeNow = Math.ceil(fakeNow / 1000) * 1000 + 1000;
+    stepSeed((+(XR.C.CSEED) || 1) * 1000 + games);
+    document.getElementById(first ? 'startBtn' : 'againBtn').click();
+    stepHold = false;
+  };
+  stepTick = async () => { await report(); if (G.state === 'over') await next(); };
+  next();
+}
 window.__bot = { info: () => ({ dbg, info, sent, rtt: rtt.slice(-5) }) };

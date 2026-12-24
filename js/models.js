@@ -192,6 +192,17 @@
     return g;
   };
 
+  // a lump of ice on a heap of snow, about `w` across
+  md.iceRock = function (w) {
+    const g = new THREE.Group();
+    const heap = mesh(G.lump || (G.lump = new THREE.SphereGeometry(1, 10, 8)), mat.snow, 0, 0.05, 0); heap.scale.set(w / 2, 0.35, 0.9); g.add(heap);
+    const m = md.iceMat || (md.iceMat = new THREE.MeshStandardMaterial({ color: 0x4fb4f5, roughness: 0.12, metalness: 0.1, emissive: 0x1a5fa8, emissiveIntensity: 0.35, flatShading: true }));
+    const big = mesh(G.iceBig || (G.iceBig = new THREE.DodecahedronGeometry(1, 0)), m, 0, 0.8, 0);
+    big.scale.set(w * 0.29, U.rand(0.8, 1.05), 0.7); big.rotation.y = U.rand(0, 6); g.add(big);
+    const sm = mesh(G.iceBig, m, U.sign() * w * 0.24, 0.45, 0.25); sm.scale.set(w * 0.13, 0.5, 0.4); g.add(sm);
+    return g;
+  };
+
   // Gas canister flamethrower
   md.flamer = function () {
     const g = new THREE.Group();
