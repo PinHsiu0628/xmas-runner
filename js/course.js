@@ -13,7 +13,7 @@
   const own = {};                                    // numbers set by &cfg= win over these
   for (const kv of (P.get('cfg') || '').split(',')) own[kv.split(':')[0]] = 1;
   const set = (o) => { for (const k in o) if (!own[k]) C[k] = o[k]; };
-  set({ ENERGY_MAX: 90, DRAIN_M: 66, CAN_VALUE: 5, RUSH_MUL: 1.5, T_RUSH: 5, SKATE_NEED: 14, PX: 5.4, DMG: 36, RUNUP: 230, T_SHIELD: 4, CAP: 0 });
+  set({ ENERGY_MAX: 90, DRAIN_M: 66, CAN_VALUE: 5, RUSH_MUL: 1.5, T_RUSH: 5, SKATE_NEED: 14, PX: 5.4, DMG: 36, RUNUP: 230, T_SHIELD: 4, CAP: 0, GIFT_E: 0 });
   // the App's games begin with a dash (to 800 m) and a shield (to ~890 m): here RUNUP units of empty
   // road under the shield, in which the AI finds Santa and calibrates. The score counts from there.
   set({ START_SHIELD: C.RUNUP / C.SPEED });
@@ -23,6 +23,30 @@
   // the App's shield: a plain gold one that always faces the player
   const shield0 = md.shield;
   md.shield = function () { const g = shield0(), sp = g.userData.spin; sp.children[1].visible = false; g.userData = { spin: new THREE.Group() }; return g; };
+  // What covers the App's road: at each goal a small gift with the metres near the top for about a second, that
+  // rises and shrinks away; now and then, with a shield, an animal on an orange ribbon over the right half.
+  // None of this game's own ribbons, and a goal brings no battery (App, 154509 at 5,000 m: 54 before and after).
+  const css = document.createElement('style'); css.textContent = '#banner,#bigText{display:none!important} .appcover{position:fixed;pointer-events:none;z-index:9;text-align:center;font:800 4.4vw sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000;line-height:1.05}';
+  document.head.appendChild(css);
+  const gift = document.createElement('div'), bear = document.createElement('div'); gift.className = bear.className = 'appcover';
+  gift.innerHTML = '<div style="font-size:21vw;line-height:1">🎁</div><div>Meters</div><div class="n"></div>';
+  bear.innerHTML = '<span style="font-size:20vw;line-height:1;vertical-align:middle">🐻‍❄️</span><span style="background:#d9581c;padding:2vw 9vw 2vw 3vw">Shields Up!</span>';
+  bear.style.cssText = 'right:0;top:38%;white-space:nowrap';
+  document.body.append(gift, bear);
+  let gT = -9, bT = -9, idx = null, sh = 0; const vis0 = E.updateVisuals;
+  E.updateVisuals = function (dt, t, dist) {
+    const G = XR.game;
+    if (t < 0.1) { gT = bT = -9; idx = null; sh = 0; }
+    if (idx !== null && G.goalIdx > idx) { gT = t; gift.querySelector('.n').textContent = Math.round(G.prevGoal) + 'm'; }
+    idx = G.goalIdx;
+    if (t > 12 && G.timers.shield > sh && Math.random() < 0.3) bT = t;
+    sh = G.timers.shield;
+    const a = t - gT, k = Math.max(0, (a - 0.6) / 0.35);
+    gift.style.display = a < 0.95 ? '' : 'none';
+    gift.style.cssText += `;left:50%;top:${21 - 5 * k}%;transform:translateX(-50%) scale(${1 - 0.6 * k})`;
+    bear.style.display = t - bT < 1.1 ? '' : 'none';
+    return vis0.call(E, dt, t, dist);
+  };
   // Moving parts as measured in the App (realdata/sawspeed.py, flamespeed.py): a saw starts near the middle when
   // it comes into view and slides outwards at 0.2 or 0.4 u/s; a burner lights up lying across the road and turns
   // one way at about 1.1 rad/s, so it lies along the road when Santa gets there. START: how far ahead they begin.

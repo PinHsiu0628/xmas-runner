@@ -325,7 +325,7 @@
     if (G.dist < G.nextGoal) return;
     const reached = G.nextGoal;
     G.gifts++; G.goalIdx++; G.prevGoal = reached; G.nextGoal = E.goalAt(G.goalIdx);
-    G.energy = Math.min(C.ENERGY_MAX, G.energy + 15);
+    G.energy = Math.min(C.ENERGY_MAX, G.energy + (C.GIFT_E === undefined ? 15 : C.GIFT_E));
     A.goal(); confetti();
     bigText(`🎁 ${U.fmt(reached)} m 達成！`);
     banner('🎁', '獲得禮物！電池 +15', 'green');
