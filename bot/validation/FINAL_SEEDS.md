@@ -114,3 +114,15 @@ Ruled out so far as the single cause: picture interval, delay, road misread, the
 - **`y_c6` passes** (real45, 40 games, hudoff 12, same roads): 10 hits against candidate 3's 20, paired hits a km x0.48 (0.21-0.92); by `budget.py` hurts x0.43 (0.18-0.85), metres x1.05 (1.01-1.11; the roads end near 3,000 m, so metres say little here), net battery -20.1 against -25.1 a km. Candidate 6 is the chosen version of the final rule.
 - **`q3_*` pass** (60 games each, hits candidate 6 / candidate 2): 921 0 / 0, 974 1 / 3, 997 0 / 0. Both are nearly perfect there, so these say "not worse", not "better", and the bench is known to be kinder than the App around the opening.
 - Where `y_*` hits lie (`doublewall.py pc/y_c3:real45 pc/y_c6:real45`): at pairs of rows 7 of 125 (candidate 3) and 8 of 132 (candidate 6); elsewhere 13 and 2. So on ordinary roads the whole gain came from **elsewhere**; the double wall, for which mode 2 was made and which gave x0.60 on dw56, is **not** shown to be better here (few cases). 8 of candidate 6's 10 hits are there: it stays the main cause of hits.
+- **Final, 40 ms / 125 ms (real54, 60 mortal games, same roads, hudoff 12): candidate 6 meets all three conditions.** `f_c6_40` against `f_c2_40`: metres x1.17 paired (1.03-1.35), farther on 36 roads, shorter on 18; P10 2,432 against 2,346 m; dead by 1,057 m 0 and 0.
+  | | candidate 2 | candidate 6 |
+  |---|---|---|
+  | P10 / P50 / P90 m | 2,346 / 4,244 / 7,881 | 2,432 / 4,891 / 10,091 |
+  | past 3,000 / 5,000 / 10,000 m | 73 / 42 / 2% | 83 / 48 / 12% |
+  | natural drain, refill, lost when full, hit loss, net a km | 75.6, 60.7, 1.8, 8.2, -23.1 | 75.6, 61.4, 1.9, 5.0, -19.2 |
+  | hurts a km | 0.26 | 0.17 (paired x0.66, 0.44-0.93) |
+  | games never hurt, empty after | 14, 5,248 m | 27, 6,747 m |
+  | end: hit / empty / end of road | 37 / 63 / 0% | 35 / 53 / 12% |
+  The bad tenth is hardly better (P10 x1.04). 7 games reached the road's end, so candidate 6's P90 and mean are cut short.
+  Pairs of rows 26 hits of 475 against 32 of 392, elsewhere 15 against 27. The core case (5 units later, 1.5 to move) is 14 of 65 against 12 of 49: 22% against 24%, **not solved**.
+  Still open: 50 ms (`f_c6_50`, `f_c2_50`). The start file stays with candidate 2 until then.
