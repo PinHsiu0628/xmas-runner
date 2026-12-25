@@ -38,3 +38,18 @@ Candidate 2 = hist/final2 (brain 0519d154), app_new.env + `XR_STEER_FF=1`. real4
 Results after this was written (dev53): XR_SHIELD_IN=0.06 at 33 ms 10 hits against 11, x0.91 (0.44-1.78): no evidence of gain, not taken. Candidate 2 at 25 ms a picture: 15 hits, x1.36 (0.75-2.80) of its 33 ms: no clear loss at faster pictures.
 Opening only (40 courses of real45, to 1,090 m, Mac): h2243 hit by 939 m in 40% of games, with the App's road fault put in 42%; candidate 2 with that fault 0%, with XR_FLOW_FIX + XR_ROAD_FIX 0%. The road fault does not explain the App deaths.
 XR_FLOW_FIX and XR_ROAD_FIX are not part of candidate 2; they need a comparison of their own (v_c3 against v_c2, then whole games).
+
+## The opening's timing, and which App deaths the bench repeats (2026-12-25)
+
+- **Correction.** I wrote before that the App's early deaths are "not reproduced". Judged version by version (`v_*`, real45, 40 games, old opening)
+  that was too strong: dead by 1,057 m: h0036 100%, h0123 100%, h0213 52%, h0508 10%, h2243 5%. (App: 1, 1, 2, 1, 1 games, all dead.)
+- **Found in the recordings:** the App's counter runs 11-13 m ahead of the road map's metres (first wall mapped at 890, touched at 902; spikes 908 -> 919;
+  `realdata/hudoffset.py`; `deaths.OFF` already had 12 for the replay tools). The shield ends when the *counter* says 890-891. The bench
+  ended it at 889 m of the *map*, so its shield still covered the first wall. New switch `accept.py --hudoff 12` (course.js `&hudoff`), off by
+  default: everything measured before, and the running acceptance, keeps the old opening.
+- **What it changes (Mac, real45, 40 games):** hits now lie at 903 and 918-921 m, as in the App. But h2243 did **not** die more:
+  hit by 939 m 30%, dead by 1,057 m 0% (before 42%, 5%). So this error was real but is **not** why the App is harder. Candidate 2: 0% and 0%.
+- **How the versions died at 919 m** (pictures): 3 of 5 stood right of the spikes, safe, and left for the next wall's gap before the spikes had passed. The bench shows the same clip, less often.
+- On the App's own pictures the present danger map (candidate 2 + both fixes) covers an obstacle from 0.06-0.09 s before to 0.19-0.25 s after it reaches his feet
+  (32 obstacles, 0-3% of pictures without it; `realdata/mapclock.py`). Open loop only: no proof of survival.
+- **Counting:** `hits` counts moments, not obstacles: two obstacles in the same picture (-72) count once. Batteries, distances and deaths are right. Same for all versions.

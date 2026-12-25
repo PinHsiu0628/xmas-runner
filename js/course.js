@@ -22,6 +22,11 @@
   // skating or not (2 long recordings, 1.8-2.0 at every distance), from the end of the dash on. The bench had 0.39: five times too kind.
   const OPEN = P.get('open') === '1', K1 = 26 / 23;
   if (OPEN) { set({ DASH: 800 * K1, DASH_V: 366 * K1 }); C.RUNUP = 800 * K1; C.START_SHIELD = 800 / 366 + 89 / 23; }
+  // &hudoff=12: the App's counter runs ~12 m ahead of the road map's metres (a wall mapped at 890 is touched when the counter says 902:
+  // 6 of 6 games, realdata/hudoffset.py), and the shield ends when the COUNTER says 890. Without this the bench's shield still covers
+  // the first wall, one obstacle fewer than in the App. Only the dash and the shield move, the road stays the planned one. Off = 0.
+  const HUDOFF = +(P.get('hudoff') || 0);
+  if (OPEN && HUDOFF) { set({ DASH: (800 - HUDOFF) * K1, DASH_V: 366 * K1 * (800 - HUDOFF) / 800 }); C.START_SHIELD = 800 / 366 + 90.5 / 23; }
   if (P.get('appdrain') === '1' || (OPEN && P.get('appdrain') !== '0')) set({ DRAIN_S: 1.9 });
   const VARY = +(P.get('vary') || 0), FIRSTS = (P.get('piece') || '').split('_');
   // obstacle parts stand side by side, each hurts on its own (as in the App: two at once = -36 -36)
