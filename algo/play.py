@@ -7,14 +7,14 @@ import numpy as np
 from eyes import Eyes, u_of_x
 from brain import Planner
 HERE = os.path.dirname(os.path.abspath(__file__))
-DELAY, GAIN = .130, 1.58    # the delay is only the first guess: Pilot.measure corrects it while playing
+DELAY, GAIN = .085, 1.765    # the delay is only the first guess: Pilot.measure corrects it while playing
 #                               # a mouse move shows in the captured picture after this long; window widths he moves per width of the mouse
 U_PER_X = GAIN / ((.0044 + 1.4196 * .735) / 2)               # road units he moves per window width of the mouse
 PRESS_Y = .62
 class Pilot:
     """Follows the newest plan with the mouse 120 times a second, on its own thread."""
     def __init__(self, mouse, bounds, clock=time.perf_counter):
-        self.m, self.b, self.clock = mouse, bounds, clock; self.lock = threading.RLock(); self.down = False; self.cmd = collections.deque(maxlen=1800); self.off = 0.0; self.odd = 0; self.fresh = 0; self.plan = None; self.x0 = .5; self.u0 = 0.0; self.quit = False; self.n = 0; self.hand = 0; self.t_press = 0.0; self.delay = DELAY; self.hist = collections.deque(maxlen=800); self.t_meas = 0.0
+        self.m, self.b, self.clock = mouse, bounds, clock; self.lock = threading.RLock(); self.down = False; self.cmd = collections.deque(maxlen=1800); self.off = 0.0; self.odd = 0; self.fresh = 0; self.plan = None; self.x0 = .5; self.u0 = 0.0; self.quit = False; self.n = 0; self.hand = 0; self.t_press = 0.0; self.delay = DELAY; self.g = 1.0; self.away = []; self.hist = collections.deque(maxlen=800); self.t_meas = 0.0
         self.th = threading.Thread(target=self.follow, daemon=True); self.th.start()
     def at(self, t):
         with self.lock:
@@ -49,10 +49,14 @@ class Pilot:
         i = int(E.argmin())
         if not 0 < i < len(D) - 1 or np.median(E) < E[i] + .02 or E[i] > .06: return       # too little movement to tell, or no clear answer
         a, b, c = E[i - 1:i + 2]; best = D[i] + .005 * .5 * (a - c) / max(1e-6, a - 2 * b + c); self.delay += float(np.clip(.5 * (best - self.delay), -.01, .01))
+        x = C[np.clip(np.searchsorted(C[:, 0], T - D[i], 'right') - 1, 0, len(C) - 1), 1]; w = np.ones(len(x))
+        if x.std() < .15: return
+        for _ in range(6): k, o = np.polyfit(x, U, 1, w=w); w = 1 / np.sqrt(np.maximum(np.abs(U - k * x - o), .01))
+        new = self.g + .3 * (min(1.35, max(.75, k)) - self.g); self.off += (self.g - new) * self.cmd[-1][1]; self.g = new      # how far he goes for a move of the mouse
     def seen(self, u, t, sure):
         """Where the picture taken at t shows him, against where the mouse had sent him by then."""
         with self.lock:
-            r = u - (self.at(t - self.delay) + self.off)
+            r = u - (self.g * self.at(t - self.delay) + self.off)
             if not sure: return
             self.hist.append((t, u))
             if t - self.t_meas > .7: self.t_meas = t; self.measure(t)
@@ -60,9 +64,10 @@ class Pilot:
             if abs(r) < .12: self.off += .12 * r; self.odd = 0
             else:
                 self.odd += 1
-                if self.odd > 6: self.off += .5 * r
+                self.away = (self.away + [r])[-7:]
+                if self.odd > 6 and max(self.away) - min(self.away) < .1: self.off += .5 * r          # seven pictures agree: he really is elsewhere
     def set(self, path, t0, dt):
-        with self.lock: self.plan = (np.asarray(path, float) - self.off, t0, np.arange(len(path)) * dt)
+        with self.lock: self.plan = ((np.asarray(path, float) - self.off) / self.g, t0, np.arange(len(path)) * dt)
     def follow(self):
         while not self.quit:
             t = self.clock()
@@ -94,7 +99,7 @@ class Player:
         else: self.gone = None
         p.seen(z.u, z.t, self.e.mass > 2)
         if not z.moving: return None
-        t0 = z.t + p.delay; u0 = float(np.clip(p.cmd[-1][1] + p.off, -.95, .95)); z.u = p.at(z.t - p.delay) + p.off; path = self.pl(z, u0, max(t0, self.p.clock() + p.delay)); p.set(path, self.pl.prev[0], self.pl.par.dt); return path
+        t0 = z.t + p.delay; u0 = float(np.clip(p.g * p.cmd[-1][1] + p.off, -.95, .95)); z.u = p.g * p.at(z.t - p.delay) + p.off; path = self.pl(z, u0, max(t0, self.p.clock() + p.delay)); p.set(path, self.pl.prev[0], self.pl.par.dt); return path
 def check(mac, record=None):
     cap, post = mac.permissions(); print(f'螢幕錄製權限：{"有" if cap else "沒有"}；控制滑鼠權限（輔助使用）：{"有" if post else "沒有"}')
     if not (cap and post): mac.request_permissions(); print('  請到「系統設定 > 隱私權與安全性」打開「終端機」的這兩項權限，再把終端機完全結束（⌘Q）重開。')
@@ -144,13 +149,13 @@ def main(mac=None, argv=None, clock=time.perf_counter, hook=None):
             t1 = clock(); tm.append(t1 - t)
             if rec and z is not None:
                 f = lambda v: round(float(v), 3)
-                rec.frame(im, t, dict(s=f(z.s), v=f(z.v), u=f(z.u), e=z.energy and f(z.energy), sh=f(z.shield_left), run=bool(pl.e.run), mass=f(pl.e.mass), down=pilot.down, off=f(pilot.off), delay=f(pilot.delay), cmd=f(pilot.cmd[-1][1]) if pilot.cmd else None, ms=round(1e3 * (t1 - t), 1), hit=pl.pl.hit,
+                rec.frame(im, t, dict(s=f(z.s), u=f(z.u), e=z.energy and f(z.energy), sh=f(z.shield_left), run=bool(pl.e.run), mass=f(pl.e.mass), down=pilot.down, off=f(pilot.off), delay=f(pilot.delay), g=f(pilot.g), speed=f(z.v), skates=z.skates, fast_in=z.fast_in and f(z.fast_in), fast_left=z.fast_left and f(z.fast_left), cmd=f(pilot.cmd[-1][1]) if pilot.cmd else None, ms=round(1e3 * (t1 - t), 1), hit=pl.pl.hit,
                     path=None if path is None else [f(q) for q in path[::8]], solid=[[f(q) for q in o] for o in z.solid], saws=[[f(q) for q in o] for o in z.saws], fires=[[f(o[0]), f(o[1]), f(o[2][-1][1]) if o[2] else None] for o in z.fires], picks=[[int(o[0]), f(o[1]), f(o[2])] for o in z.picks]))
             time.sleep(max(.0005, 1 / a.fps - (clock() - t)))
     except KeyboardInterrupt: say('收到停止，結束')
     finally:
         pilot.quit = True; pilot.release()
-        if tm: say('量到的滑鼠延遲 %.0f 毫秒' % (1e3 * pilot.delay)); say('看了 %d 張畫面，每張處理 %.1f 毫秒（最慢 1%% %.1f 毫秒）' % (len(tm), 1e3 * np.mean(tm), 1e3 * np.percentile(tm, 99)))
+        if tm: say('量到的滑鼠延遲 %.0f 毫秒，靈敏度 %.2f 倍' % (1e3 * pilot.delay, pilot.g)); say('看了 %d 張畫面，每張處理 %.1f 毫秒（最慢 1%% %.1f 毫秒）' % (len(tm), 1e3 * np.mean(tm), 1e3 * np.percentile(tm, 99)))
         if rec: rec.close(); say('錄影存在 ' + rec.folder)
     return 0
 if __name__ == '__main__': sys.exit(main())

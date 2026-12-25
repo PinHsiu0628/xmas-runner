@@ -5,8 +5,8 @@ from core import lib, p, ct
 P_ = lib('plan'); P_.plan.restype = ct.c_float
 class Par(ct.Structure):
     _fields_ = [(n, ct.c_float) for n in 'dt vmax body soft front back chit csoft cmove cacc umax tpad tgrow ppad cen'.split()] + [('K', ct.c_int)]
-DEF = dict(dt=.0125, vmax=26, body=.10, soft=.16, front=-1.0, back=2.4, chit=60, csoft=8, cmove=.25, cacc=.1, umax=.89, tpad=.05, tgrow=.05, ppad=.02, cen=.5, K=200)
-WORTH = dict(wk=1.0, ws=4.0, wc=8.0, wm=10.0, full=45.0)            # skate, shield, battery, magnet; above `full` a battery is worth less and less
+DEF = dict(dt=.0125, vmax=26, body=.10, soft=.16, front=-1.0, back=2.4, chit=120, csoft=8, cmove=.25, cacc=.1, umax=.89, tpad=.05, tgrow=.05, ppad=.02, cen=.5, K=200)
+WORTH = dict(wk=-1.0, wl=-20.0, wf=-20.0, ws=4.0, wc=4.0, wm=10.0, full=45.0, low=45.0)            # skate, shield, battery, magnet; above `full` a battery is worth less and less
 OMEGA = -math.pi / 3                                    # every burner turns at exactly 60 degrees a second
 LIT = 38.0                                             # ... from lying across the road, starting this far away
 class Planner:
@@ -16,10 +16,17 @@ class Planner:
         e = 60 if e is None else e
         w = self.w; need = 1.0 if e < w['full'] else max(.12, 1 - (e - w['full']) / (90 - w['full']))
         if e < 25: need = 2.5
-        return {0: w['wk'], 1: w['ws'], 2: w['wc'] * need, 3: w['wm'] * need}[kind]
+        return {0: w['wk'] if self.n < 13 else (w['wl'] if self.fire or e > w['low'] else w['wf']), 1: w['ws'], 2: w['wc'] * need, 3: w['wm'] * need}[kind]
+    def way(self, z, t0):
+        """Metres run at each step: he is fast for exactly 5 s, and that begins .3 s after the 14th skate."""
+        t = np.arange(self.par.K + 1) * self.par.dt + (t0 - z.t); v = max(8.0, z.v); a, b = getattr(z, 'fast_in', None), getattr(z, 'fast_left', None)
+        if b is not None: V = np.where(t < b, v, 23.0)
+        elif a is not None: V = np.where(t < a, v, 34.5)
+        else: V = np.full(len(t), v)
+        return np.concatenate([[0], np.cumsum(V[:-1])]) * self.par.dt
     def __call__(self, z, u0, t0):
         """u0: where he will be at t0 (when a move sent now arrives). -> path from t0 on, one place every dt."""
-        ds = z.s + z.v * (t0 - z.t); v = max(8.0, z.v); f = np.float32
+        ds = z.s + z.v * (t0 - z.t); v = max(8.0, z.v); f = np.float32; S = self.way(z, t0).astype(f)
         so = np.array([[a, b, c - ds, d - ds] for a, b, c, d in z.solid if c - ds < 80] or np.zeros((0, 4)), f)
         sw = np.array([[u + vu * (t0 - z.t), s - ds, vu] for u, s, vu in z.saws] or np.zeros((0, 3)), f)
         fi = []
@@ -27,10 +34,10 @@ class Planner:
             if pts: th = pts[-1][1] + OMEGA * (t0 - pts[-1][0])
             else: th = math.pi + OMEGA * ((t0 - z.t) - (s - z.s - LIT) / v)
             fi.append([u, s - ds, th, OMEGA])
-        fi = np.array(fi or np.zeros((0, 4)), f); pk = np.array([[k, u, s - ds, self.worth(k, z.energy)] for k, u, s, n in z.picks if s - ds > -.5] or np.zeros((0, 4)), f); pk = pk[np.argsort(pk[:, 2])]
+        self.n = getattr(z, 'skates', 0); self.fire = any(s - z.s > -3 for _, s, _, _ in z.fires); fi = np.array(fi or np.zeros((0, 4)), f); pk = np.array([[k, u, s - ds, self.worth(k, z.energy)] for k, u, s, n in z.picks if s - ds > -.5] or np.zeros((0, 4)), f); pk = pk[np.argsort(pk[:, 2])]
         K = self.par.K; out = np.zeros(K + 1, f); hit = ct.c_float(0); prev = None
         if self.prev is not None: q = (t0 - self.prev[0]) / self.par.dt; prev = np.interp(np.arange(K + 1) + q, np.arange(K + 1), self.prev[1]).astype(f)
-        # a shield he has just run into protects at once, its icon only shows about a second later
+        # a shield he has just run into protects at once, its icon shows about .2 s later
         if self.near and self.near[1] < z.s + .2:
             if abs(self.near[0] - z.u) < .12: self.got = z.t
             self.near = None
@@ -38,6 +45,6 @@ class Planner:
         if g: q = min(g, key=lambda q: q[2]); self.near = (q[1], q[2])
         sh = getattr(z, 'shield_left', None); sh = (1.0 if z.shield else 0) if sh is None else sh
         a = z.t - self.got
-        if a < 1.0: sh = max(sh, 3.75 - a)                       # no icon by then: he missed it
-        P_.plan(ct.byref(self.par), ct.c_float(u0), ct.c_float(v), ct.c_float(sh - (t0 - z.t)), p(so), len(so), p(sw), len(sw), p(fi), len(fi), p(pk), len(pk), p(prev) if prev is not None else None, p(out), ct.byref(hit))
+        if a < .5: sh = max(sh, 3.75 - a)                       # no icon by then: he missed it
+        P_.plan(ct.byref(self.par), ct.c_float(u0), p(S), ct.c_float(sh - (t0 - z.t)), p(so), len(so), p(sw), len(sw), p(fi), len(fi), p(pk), len(pk), p(prev) if prev is not None else None, p(out), ct.byref(hit))
         self.hit = hit.value; self.prev = (t0, out); return out

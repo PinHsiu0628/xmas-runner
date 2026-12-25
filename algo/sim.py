@@ -12,7 +12,7 @@ def road(seed, g, length=13000, file='course.json'):
 class World:
     """Santa's feet at s (App metres)."""
     def __init__(self, R, rng, body=.09, front=-.7, back=2.2):
-        self.R = sorted(R, key=lambda o: o[1]); self.rng = rng; self.s = 800.0; self.u = 0.0; self.v = V0; self.e = 88.0; self.sh = 90 / 23; self.mag = self.rush = 0.0; self.skates = 0; self.t = 0.0; self.i = 0
+        self.R = sorted(R, key=lambda o: o[1]); self.rng = rng; self.s = 800.0; self.u = 0.0; self.v = V0; self.e = 88.0; self.sh = 90 / 23; self.mag = self.rush = 0.0; self.skates = 0; self.full = None; self.t = 0.0; self.i = 0
         self.body, self.front, self.back = body, front, back; self.done = set(); self.gone = set(); self.hits = []; self.lit = {}; self.dead = None; self.cans = 0; self.missed = 0; self.saw0 = {}
     def ahead(self, a, b):
         while self.i < len(self.R) and self.R[self.i][1] < self.s - 12: self.i += 1
@@ -27,7 +27,10 @@ class World:
         if j not in self.saw0: self.saw0[j] = self.t
         u = o[2] + o[3] * (self.t - self.saw0[j]); return 1.94 - u if u > .97 else -1.94 - u if u < -.97 else u
     def step(self, dt, u):
-        lo, hi = min(self.u, u) - self.body, max(self.u, u) + self.body; self.u = u; want = VR if self.rush > 0 else V0; self.v += (want - self.v) * (1 - math.exp(-dt * 3)); self.s += self.v * dt; self.t += dt; self.e -= 1.9 * dt
+        lo, hi = min(self.u, u) - self.body, max(self.u, u) + self.body; self.u = u; want = VR if self.rush > 0 else V0; self.v += (want - self.v) * (1 - math.exp(-dt * 25)); self.s += self.v * dt; self.t += dt; self.e -= 1.9 * dt
+        if self.full is not None:
+            self.full -= dt
+            if self.full <= 0: self.full = None; self.skates = 0; self.rush = 5.0; self.nrush = getattr(self, 'nrush', 0) + 1
         for k in ('sh', 'mag', 'rush'): setattr(self, k, max(0.0, getattr(self, k) - dt))
         for j, o in self.ahead(-7, 50):
             d = o[1] - self.s; k = o[0]
@@ -39,12 +42,12 @@ class World:
             elif k == 'saw': hit = -.6 < -d < 1.4 and abs(self.saw(j, o) - (lo + hi) / 2) < .14 + (hi - lo) / 2
             elif k == 'flame':
                 if abs(d) < 1.0: hit = abs(o[2] - (lo + hi) / 2) < .07 + (hi - lo) / 2
-                if not hit and abs(d) < 5.5:
+                if not hit and abs(d) < 6.1:
                     th = self.ang(j, o)
                     for sg in (-1, 1):
-                        for q in range(9):
+                        for q in range(11):
                             r = .8 + q * .43
-                            if abs(d + sg * r * math.sin(th)) < .7: x = o[2] + sg * r * math.cos(th) / 5.1; hit |= lo - .05 < x < hi + .05
+                            if abs(d + sg * r * math.sin(th)) < .9: x = o[2] + sg * r * math.cos(th) / 5.1; hit |= lo - .04 - .012 * r < x < hi + .04 + .012 * r
             elif -1.5 < d < 1.2:
                 r = {'can': .12, 'skate': .15, 'shield': .15, 'magnet': .15}[k]
                 if (hi + r > o[2] and lo - r < o[2] and d < .6): self.take(j, k)
@@ -60,14 +63,14 @@ class World:
         if k == 'can': self.e = min(90, self.e + 5); self.cans += 1
         elif k == 'skate':
             self.skates += 1
-            if self.skates >= 14: self.skates = 0; self.rush = 5.0
+            if self.skates == 14: self.full = .3
         elif k == 'shield': self.sh = max(self.sh, 3.9)
         else: self.mag = 8.0
 class SimEyes:
     """What the eyes would report: later, noisier far away, blind behind the gift that pops up at a goal."""
     def __init__(self, w, rng, noise=1.0): self.w, self.rng, self.n, self.seen, self.goal, self.gift = w, rng, noise, {}, w.s + 100, -9
     def look(self):
-        w, g, n = self.w, self.rng.gauss, self.n; z = Scene(); z.t, z.s, z.v, z.u = w.t, w.s, w.v * (1 + n * g(0, .012)), w.u + n * g(0, .012); z.energy, z.shield, z.moving, z.q = w.e, w.sh > 0, True, 1; z.shield_left = max(0.0, w.sh - .2) if 0 < w.sh < 3.1 else 0.0; z.rush = w.rush > 0; z.rails = []
+        w, g, n = self.w, self.rng.gauss, self.n; z = Scene(); z.t, z.s, z.v, z.u = w.t, w.s, w.v * (1 + n * g(0, .012)), w.u + n * g(0, .012); z.energy, z.shield, z.moving, z.q = w.e, w.sh > 0, True, 1; z.shield_left = max(0.0, w.sh - .2) if 0 < w.sh < 3.1 else 0.0; z.rush = w.rush > 0; z.skates = min(14, w.skates); z.fast_in = w.full; z.fast_left = max(0.0, w.rush + g(0, .03)) if w.rush > 0 else None; z.rails = []
         z.solid, z.saws, z.fires, z.picks = [], [], [], []
         if w.s > self.goal: self.goal += 350; self.gift = w.t
         for j, o in w.ahead(-3, 62):
@@ -86,8 +89,15 @@ class SimEyes:
             elif k == 'flame': z.fires.append((o[2] + a, o[1] + ds, [(w.t, w.ang(j, o) + g(0, .03) * n, d)] if d < 29 else [], None))
             else: z.picks.append(({'skate': 0, 'shield': 1, 'can': 2, 'magnet': 3}[k], o[2] + a, o[1] + ds, 9))
         return z
-def play(seed, g, cap, opt, noise=1.0, lat=.13, fps=30, trace=None, file='course.json', imm=0, late=0.0):
-    rng = random.Random(seed * 1000 + g); w = World(road(seed, g, cap + 700, file), rng); ey = SimEyes(w, rng, noise); pl = Planner(**opt); cmds = [(-1, 0.0)]; path = None; tn = 0.0; dt = 1 / 120; belief = lat
+def burners(seed, g, cap):
+    """Nothing but burners, one after the other as close as the App ever puts them, with bait (batteries, skates) in front of them."""
+    r = random.Random(seed * 7919 + g); s = 880.0; side = r.choice((-1, 1)); R = []
+    while s < cap + 700:
+        s += r.choice((r.uniform(9, 16), r.uniform(16, 30), r.uniform(30, 45))); side = -side if r.random() < .7 else side; u = side * r.uniform(.45, .92) if r.random() < .88 else r.uniform(-.4, .4); R.append(['flame', s, u, 0])
+        for q in range(r.choice((0, 2, 2))): a = u if r.random() < .35 else r.uniform(-.8, .8); k = r.choice(('can', 'can', 'skate', 'skate', 'skate')); R += [[k, s + r.uniform(-9, 9), a, 0]]
+    return R
+def play(seed, g, cap, opt, noise=1.0, lat=.085, fps=30, trace=None, file='course.json', imm=0, late=0.0):
+    rng = random.Random(seed * 1000 + g); w = World(burners(seed, g, cap) if file == 'burners' else road(seed, g, cap + 700, file), rng); w.skates = 7 if file == 'burners' else 0; ey = SimEyes(w, rng, noise); pl = Planner(**opt); cmds = [(-1, 0.0)]; path = None; tn = 0.0; dt = 1 / 120; belief = lat
     while not w.dead and w.s < cap:
         if imm: w.e = max(w.e, imm)                         # endless battery: every game runs the whole road, so hits per km compare cleanly
         if w.t >= tn:
@@ -104,12 +114,12 @@ def job(a):
 def run(games, seed, cap, opt, jobs=6, **kw):
     from multiprocessing import Pool
     with Pool(jobs) as P: return P.starmap(_j, [(seed, g, cap, opt, kw) for g in range(games)], chunksize=1)
-def _j(seed, g, cap, opt, kw): os.nice(5) if not hasattr(_j, 'n') else 0; _j.n = 1; w = play(seed, g, cap, opt, **kw); return dict(g=g, s=w.s, dead=w.dead, hits=w.hits, cans=w.cans, e=w.e)
+def _j(seed, g, cap, opt, kw): os.nice(5) if not hasattr(_j, 'n') else 0; _j.n = 1; w = play(seed, g, cap, opt, **kw); return dict(g=g, s=w.s, dead=w.dead, hits=w.hits, cans=w.cans, e=w.e, r=getattr(w, 'nrush', 0))
 def show(R, cap, t=0):
     s = np.array([r['s'] for r in R]); km = (s - 800).sum() / 1000; h = [x for r in R for x in r['hits']]; from collections import Counter
-    print('games %d  metres min %d p10 %d median %d mean %d | reached %d m: %d%% | hits/km %.3f %s | died: %s | cans/km %.1f | %.0f s' % (len(R), s.min(), np.percentile(s, 10), np.median(s), s.mean(), cap, 100 * (s >= cap).mean(), len(h) / km, dict(Counter(x[1] for x in h)), dict(Counter(r['dead'] for r in R if r['dead'])), sum(r['cans'] for r in R) / km, t), flush=True)
+    print('games %d  metres min %d p10 %d median %d mean %d | reached %d m: %d%% | hits/km %.3f %s | died: %s | cans/km %.1f rush/km %.2f | %.0f s' % (len(R), s.min(), np.percentile(s, 10), np.median(s), s.mean(), cap, 100 * (s >= cap).mean(), len(h) / km, dict(Counter(x[1] for x in h)), dict(Counter(r['dead'] for r in R if r['dead'])), sum(r['cans'] for r in R) / km, sum(r.get('r', 0) for r in R) / km, t), flush=True)
 if __name__ == '__main__':
-    ap = argparse.ArgumentParser(); ap.add_argument('--games', type=int, default=24); ap.add_argument('--seed', type=int, default=1); ap.add_argument('--cap', type=float, default=6000); ap.add_argument('--noise', type=float, default=1); ap.add_argument('--lat', type=float, default=.13); ap.add_argument('--fps', type=float, default=30); ap.add_argument('--jobs', type=int, default=6); ap.add_argument('--file', default='course.json'); ap.add_argument('--set', nargs='*', default=[]); ap.add_argument('--hits', action='store_true'); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument('--games', type=int, default=24); ap.add_argument('--seed', type=int, default=1); ap.add_argument('--cap', type=float, default=6000); ap.add_argument('--noise', type=float, default=1); ap.add_argument('--lat', type=float, default=.085); ap.add_argument('--fps', type=float, default=30); ap.add_argument('--jobs', type=int, default=6); ap.add_argument('--file', default='course.json'); ap.add_argument('--set', nargs='*', default=[]); ap.add_argument('--hits', action='store_true'); a = ap.parse_args()
     opt = {k: float(v) for k, v in (x.split('=') for x in a.set)}; opt = {k: int(v) if k == 'K' else v for k, v in opt.items()}; t = time.time(); R = run(a.games, a.seed, a.cap, opt, a.jobs, noise=a.noise, lat=a.lat, fps=a.fps, file=a.file); show(R, int(a.cap), time.time() - t)
     if a.hits:
         for r in R: print(r['g'], round(r['s']), r['dead'], r['hits'])

@@ -1,4 +1,4 @@
 #!/bin/sh
 # all recordings through the eyes again (runs/scan-*.pkl), at low priority
-cd "$(dirname "$0")/.."; P=../bot/.venv/bin/python
-{ echo "20261222-154509 0 95"; echo "20261222-154509 95 185"; echo "20261222-154509 185"; for n in 20261222-021237 20261222-021323 20261222-050824 20261222-224349 20261223-003605 20261223-012326; do echo $n; done; } | xargs -P 5 -L 1 nice $P tools/scan.py
+cd "$(dirname "$0")/.."; P=.venv/bin/python
+{ echo "phone 0 93"; for a in 93 186 279 372 465; do echo "phone $a $((a + 93))"; done; echo "20261222-154509 0 95"; echo "20261222-154509 95 185"; echo "20261222-154509 185"; for n in 20261222-021237 20261222-021323 20261222-050824 20261222-224349 20261223-003605 20261223-012326 live-20261225-084736; do echo $n; done; } | xargs -P 3 -L 1 nice $P tools/scan.py

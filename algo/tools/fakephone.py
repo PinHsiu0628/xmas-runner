@@ -6,7 +6,7 @@ import numpy as np
 from vid import frames, size, path
 import play, eyes
 from replay import truth, touch
-name, T0, secs = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]); PH = name.startswith('phone'); W, H = (402, 874) if PH else size(path(name)); Q = queue.Queue(maxsize=60); rng = random.Random(1); delay = float(os.environ.get('LAG', .13)); gain = float(os.environ.get('GAIN', 1.58))
+name, T0, secs = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]); PH = name.startswith('phone'); W, H = (402, 874) if PH else size(path(name)); Q = queue.Queue(maxsize=60); rng = random.Random(1); delay = float(os.environ.get('LAG', .08)); gain = float(os.environ.get('GAIN', 1.765))
 def reader():
     for q in frames(name, T0, secs, *((30, (402, 874)) if PH else ())): Q.put(q)
     Q.put(None)

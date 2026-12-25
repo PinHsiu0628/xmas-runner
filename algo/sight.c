@@ -102,7 +102,7 @@ void accum(Map *m, const u8 *im, int w, int h, const float *v, double s, float s
 float santa_x(const u8 *im, int w, int h, const float *v, float near, float *mass) {
   static float H[512]; const int N = 216; memset(H, 0, sizeof H); int y0 = (int)((v[1] + .625f * v[3]) * h), y1 = (int)((v[1] + .705f * v[3]) * h);
   for (int k = 0; k < N; k++) { float X = (k + .5f) / N; int x = (int)((v[0] + X * v[2]) * w); if (x < 0 || x >= w) continue; int c = 0;
-    for (int y = y0; y < y1; y++) { const u8 *q = im + 3 * (y * w + x); if (q[0] > 85 && q[0] > 1.5f * q[1] && q[0] > 1.35f * q[2] && q[1] < 130 && q[1] < q[2] + 25) c++; } H[k] = (float)c / (y1 - y0); }
+    for (int y = y0; y < y1; y++) { const u8 *q = im + 3 * (y * w + x); if (q[0] > 85 && q[0] > 1.5f * q[1] && q[0] > 1.35f * q[2] && q[1] < 130 && q[1] < q[2] + 12) c++; } H[k] = (float)c / (y1 - y0); }
   int hw = (int)(.055f * N); float best = -1; int bk = 0; float cum[513]; cum[0] = 0; for (int k = 0; k < N; k++) cum[k + 1] = cum[k] + H[k];
   for (int k = 0; k < N; k++) { int a = k - hw < 0 ? 0 : k - hw, b = k + hw + 1 > N ? N : k + hw + 1; float m = cum[b] - cum[a]; if (near >= 0) { float d = fabsf((k + .5f) / N - near); m *= d < .04f ? 1 : cl(1 - (d - .04f) * 4, .1f, 1); } if (m > best) { best = m; bk = k; } }
   float c = bk; for (int it = 0; it < 4; it++) { float s = 0, t = 0; for (int k = (int)c - hw - 3; k <= (int)c + hw + 3; k++) if (k >= 0 && k < N) { float d = fabsf(k - c) / (hw + 3), q = H[k] * (1 - d * d); if (q > 0) { s += q; t += q * k; } } if (s > 0) c = t / s; }

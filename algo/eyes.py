@@ -3,7 +3,7 @@
 Everything on the road stands still in the world while Santa runs over it, so each picture is laid onto one long
 map of the road (sight.c). What covers the picture for a moment (banners, gifts, flashes) does not move with the
 road and washes out; what stands on the road gets clearer with every picture."""
-import math
+import math, os
 import numpy as np
 from core import lib, p, ct
 C = lib('sight'); U8 = ct.c_uint8
@@ -12,18 +12,27 @@ V0, VR = 23.0, 34.5                                     # the App's running and 
 HALF = 5.1                                              # half the road, m
 FEET = .735                                             # height of his feet in the picture
 
+ICON = np.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'shield.npy')).astype(np.float32); ICON -= ICON.mean(); ICON /= np.sqrt((ICON ** 2).sum())      # the shield's icon, 16 x 16
+ICON_Y = np.array([.2805 + .0612 * k + d + np.linspace(0, .036, 16) for k in range(3) for d in (-.003, -.0015, 0, .0015, .003)]); ICON_X = np.array([d + np.linspace(.862, .958, 16) for d in (-.004, 0, .004)])
+SHIELD = np.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pickup.npy')).astype(np.float32); SHIELD -= SHIELD.mean(); SHIELD /= np.sqrt((SHIELD ** 2).sum())      # a shield standing on the road, 16 x 16
+_dy, _sc, _dx = (q.ravel()[:, None] for q in np.meshgrid((-.02, -.01, 0, .01, .02), (.9, 1.08), (-.045, -.035, -.025, -.015, -.0075, 0, .0075, .015, .025, .035, .045), indexing='ij'))
+def like_shield(im, view, u, D):
+    """How much the thing at u, D metres ahead looks like a shield (1 = the same).  Real ones stay above .75; flames, which are as golden, below .68."""
+    h, w = im.shape[:2]; k = 42.5 / (D + 26.5); y = 20.7 / (D + 26.5) - .045; x = x_of_u(u, y); kk = k * _sc
+    ys = ((view[1] + (y + (np.linspace(-.054, -.004, 16) + _dy) * kk) * view[3]) * h).astype(int); xs = ((view[0] + (x + (np.linspace(-.045, .045, 16) + _dx) * kk) * view[2]) * w).astype(int)
+    q = im[np.clip(ys, 0, h - 1)[:, :, None], np.clip(xs, 0, w - 1)[:, None, :]].astype(np.float32); q -= q.mean((1, 2, 3), keepdims=True); return float(((q * SHIELD).sum((1, 2, 3)) / np.sqrt((q * q).sum((1, 2, 3)) + 1)).max())
 def u_of_x(x, y=FEET): l, r = .5066 - .694 * y, .5110 + .7256 * y; return (x - (l + r) / 2) / ((r - l) / 2)
 def x_of_u(u, y=FEET): l, r = .5066 - .694 * y, .5110 + .7256 * y; return (l + r) / 2 + u * (r - l) / 2
 
 class Scene:
     """What the planner gets. All lengths are metres from the same world origin as s."""
-    __slots__ = ('t', 's', 'v', 'u', 'solid', 'rails', 'saws', 'fires', 'picks', 'energy', 'shield', 'moving', 'q', 'rush', 'shield_left')
+    __slots__ = ('t', 's', 'v', 'u', 'solid', 'rails', 'saws', 'fires', 'picks', 'energy', 'shield', 'moving', 'q', 'rush', 'shield_left', 'skates', 'fast_in', 'fast_left')
 
 class Eyes:
     def __init__(self, view=(0, 0, 1, 1)):
         self.view = np.array(view, np.float32); self.map = ct.create_string_buffer(C.map_size()); self.reset()
     def reset(self):
-        C.map_clear(self.map); self.old = []; self.s = 0.0; self.v = V0; self.hist = []; self.u = 0.0; self.mass = 0; self.lock = 0; self.saw = {}; self.wall = []; self.run = False; self.burn = {}; self.pk = []; self.energy = None; self.t = None; self.x = .5; self.bad = 0; self.sh_on = None; self.sh_t = -9.0; self.shield_left = 0.0; self.energy_t = -9.0; self.gift = -9.0
+        C.map_clear(self.map); self.old = []; self.s = 0.0; self.v = V0; self.hist = []; self.u = 0.0; self.mass = 0; self.lock = 0; self.saw = {}; self.wall = []; self.run = False; self.still = 0; self.track = []; self.gg = []; self.fast = False; self.fast_t = self.full_t = None; self.skates = 0; self.burn = {}; self.pk = []; self.energy = None; self.t = None; self.x = .5; self.bad = 0; self.sh_on = None; self.sh_n = 0; self.sh_t = -9.0; self.shield_left = 0.0; self.energy_t = -9.0; self.gift = -9.0
     # -------------------------------------------------------------- how far he has run
     def odometer(self, im, w, h, t, bx):
         a = np.empty((260, 131), np.float32); C.strip(p(im, U8), w, h, p(self.view), p(a), p(bx), len(bx) // 4); q = ct.c_float(0)
@@ -31,6 +40,9 @@ class Eyes:
         k = 0
         while k < len(self.old) - 1 and t - self.old[k][0] > .13: k += 1
         t1, s1, a1 = self.old[k]; dt = t - t1; want = self.s + self.v * (t - self.t) - s1
+        m = (a < 900) & (a1 < 900); self.still = self.still + 1 if np.abs(a[m] - a1[m]).mean() < .6 else 0
+        if self.still >= 3:                                       # nothing moves: a menu, the end
+            self.run = False; self.lock = 0; self.hist = []; self.v = V0; self.old = (self.old + [(t, self.s, a)])[-9:]; return 0.0
         if self.run: lo, hi = int((want - 1.2) / .25), int((want + 1.2) / .25) + 1
         elif self.lock > 5: lo, hi = int((want - 1.6) / .25), int((want + 1.6) / .25) + 1
         else: lo, hi = 0, int(48 * dt / .25) + 4
@@ -53,18 +65,28 @@ class Eyes:
         v = self.view; y = int((v[1] + .1392 * v[3]) * h); xs = ((v[0] + np.linspace(.262, .770, 128) * v[2]) * w).astype(int)
         r = im[max(0, y - 3):y + 4, np.clip(xs, 0, w - 1)].astype(np.int16); g = ((r[..., 1] > r[..., 0] + 25) & (r[..., 1] > r[..., 2] + 45)).mean(0) > .35; dark = (r.max(2) < 75).mean(0) > .5
         if g.any() and (g | dark).mean() > .5: self.energy_t = t; e = (np.flatnonzero(g)[-1] + 1) / 128 * 90; self.energy = e if self.energy is None or abs(e - self.energy) < 8 else self.energy + .3 * (e - self.energy)
-        y0, y1, x0, x1 = (int(q) for q in ((v[1] + .27 * v[3]) * h, (v[1] + .455 * v[3]) * h, (v[0] + .872 * v[2]) * w, (v[0] + .95 * v[2]) * w))
-        b = im[y0:y1:2, x0:x1:2].astype(np.int16); gold = ((b[..., 0] > 150) & (b[..., 1] > 110) & (b[..., 0] - b[..., 2] > 80)).sum(); on = gold > 14
-        # the icon stays 3.73 s; flames and gold things behind it only flash for a moment
-        if on: self.sh_on = self.sh_on if self.sh_on is not None else t; self.sh_t = t
-        elif self.sh_on is not None and t - self.sh_t > .12: self.sh_on = None
-        self.shield_left = max(.15, 3.6 - (t - self.sh_on)) if self.sh_on is not None and t - self.sh_on > .62 else 0.0
+        # the shield's icon always stands in one of three places and always looks the same; flames, gold trim and banners do not.  It stays 3.73 s
+        ys = ((v[1] + ICON_Y * v[3]) * h).astype(int); xs = np.clip(((v[0] + ICON_X * v[2]) * w).astype(int), 0, w - 1); q = im[ys[..., None], xs[:, None, None, :]].astype(np.float32); q -= q.mean((2, 3, 4), keepdims=True)
+        on = ((q * ICON).sum((2, 3, 4)) / np.sqrt((q * q).sum((2, 3, 4)) + 1)).max() > .58
+        if on: self.sh_n += 1; self.sh_on = self.sh_on if self.sh_on is not None else t; self.sh_t = t
+        elif self.sh_on is not None and t - self.sh_t > .12: self.sh_on = None; self.sh_n = 0
+        self.shield_left = max(.15, 3.6 - (t - self.sh_on)) if self.sh_on is not None and self.sh_n >= 3 else 0.0
+    def gauge(self, im, w, h, t):
+        """The bar on the right: how many skates of the 14.  Full, he is fast .30 s later, for exactly 5.0 s."""
+        v = self.view; ys = ((v[1] + np.linspace(.750, .500, 140) * v[3]) * h).astype(int); x = int((v[0] + .907 * v[2]) * w); c = im[ys][:, x - 3:x + 4].astype(np.int16).mean(1); f = (c[:, 2] > 150) & (c[:, 2] > c[:, 0] + 35) & (c[:, 1] > 110)
+        k = np.flatnonzero(f[2:] & f[1:-1] & f[:-2]); self.gg = (self.gg + [(k[-1] + 3) / 10 if len(k) and f[:20].mean() > .5 else 0.0])[-3:]; n = sorted(self.gg)[len(self.gg) // 2]; fast = self.run and self.v > 29
+        if fast and not self.fast: self.fast_t = t - .06; self.full_t = None                                  # the speed is measured with a little delay
+        if not fast: self.fast_t = None
+        self.fast = fast
+        if self.gg[-1] > 13.3 and not fast and self.run: self.full_t = self.full_t or t
+        if self.full_t and t - self.full_t > .8: self.full_t = None
+        self.skates = 0 if fast and t - self.fast_t < .5 else int(round(n))
     def boxes(self, im, w, h, t):
         """Screen places that something covers just now: a gift, an animal on its ribbon."""
         v = self.view; out = []
         def cut(x0, y0, x1, y1, st=4): return im[int((v[1] + y0 * v[3]) * h):int((v[1] + y1 * v[3]) * h):st, int((v[0] + x0 * v[2]) * w):int((v[0] + x1 * v[2]) * w):st].astype(np.int16)
         c = cut(.55, .37, .98, .47); flat = (c[..., 0] > 150) & (c[..., 2] < 70) & (c[..., 1] > 40) & (c[..., 1] < 130)
-        if flat.mean() > .22: out += [.44, .335, 1, .485]
+        if flat.mean() > .08: out += [.44, .335, 1, .485]
         c = cut(.36, .14, .64, .28); red = (c[..., 0] > 110) & (c[..., 1] < 75) & (c[..., 2] < 80)
         if red.mean() > .025 and t - self.gift > 1.3: self.gift = t
         a = t - self.gift
@@ -74,19 +96,19 @@ class Eyes:
     # --------------------------------------------------------------
     def look(self, im, t):
         h, w = im.shape[:2]; im = np.ascontiguousarray(im); P = p(im, U8); V = p(self.view)
-        bx = self.boxes(im, w, h, t); q = self.odometer(im, w, h, t, np.append(bx, np.array([.30, .12, .70, .365], np.float32)) if t - self.gift < 1.6 else bx); self.hud(im, w, h, t)
+        bx = self.bx = self.boxes(im, w, h, t); q = self.odometer(im, w, h, t, np.append(bx, np.array([.30, .12, .70, .365], np.float32)) if t - self.gift < 1.6 else bx); self.hud(im, w, h, t); self.gauge(im, w, h, t)
         m = ct.c_float(0); x = C.santa_x(P, w, h, V, ct.c_float(self.x if self.mass > 2 else -1), ct.byref(m)); self.mass = m.value
         if self.mass > 2: self.x = x
         self.u = u_of_x(self.x)
         C.accum(ct.byref(self.map), P, w, h, V, ct.c_double(self.s), ct.c_float(self.u), p(bx), len(bx) // 4)
-        self.t = t; return self.scene(im, w, h, t, q)
+        self.t = t; self.track = [x for x in self.track if t - x[0] < 4] + [(t, self.s)]; return self.scene(im, w, h, t, q)
     def scene(self, im, w, h, t, q):
         s = self.s; O = np.zeros((160, 7), np.float32); A = np.empty((160, 9), np.float32); np_ = ct.c_int(0)
         n = C.extract(ct.byref(self.map), ct.c_double(s), p(O), 160, p(A), 160, ct.byref(np_)); O, A = O[:n], A[:np_.value]
-        z = Scene(); z.t, z.s, z.v, z.u, z.q = t, s, self.v, self.u, q; z.energy = self.energy; z.shield = self.shield_left > 0; z.shield_left = self.shield_left; z.moving = self.lock > 5; z.rush = self.v > 29
+        z = Scene(); z.t, z.s, z.v, z.u, z.q = t, s, self.v, self.u, q; z.energy = self.energy; z.shield = self.shield_left > 0; z.shield_left = self.shield_left; z.moving = self.lock > 5; z.rush = self.v > 29; z.skates = self.skates; z.fast_in = max(0.0, .30 - (t - self.full_t)) if self.full_t else None; z.fast_left = max(0.0, 5.0 - (t - self.fast_t)) if self.fast_t else None
         full = lambda o: o[0] == 1 or (o[0] == 0 and o[1] < -.85 and o[2] > .85 and o[4] - o[3] < 1.0)          # nothing solid spans the whole road: that is a rail
         z.rails = [(float(o[3] + s), float(o[4] + s)) for o in O if full(o)]; solid = [[float(o[1]), float(o[2]), float(o[3] + s), float(o[0])] for o in O if not full(o) and not (o[5] > .5 and o[2] - o[1] < .5) and not (o[6] > .5 and o[2] - o[1] < .34)]
-        self.saws(im, w, h, t, z); self.burners(im, w, h, t, z, A); self.pickups(t, z, A)
+        self.saws(im, w, h, t, z); self.burners(im, w, h, t, z, A); self.pickups(im, t, z, A)
         # flames, blades and gold things can look white in the middle: what they explain is no wall
         def mine(o):
             for f in z.fires:
@@ -157,7 +179,8 @@ class Eyes:
             m, u = a[3] + s, float(a[1]); k = next((k for k in self.burn if abs(k - m) < 4 and abs(self.burn[k]['u'] - u) < .35), None)
             if k is None:
                 if a[3] < 14: continue
-                k = m; self.burn[k] = dict(s=m, u=u, n=0, pts=[], lit=None)
+                if a[3] < 36 and any(abs(b['s'] - m) < 6.5 and abs(b['u'] - u) < .9 and b['n'] >= 3 for b in self.burn.values()): continue      # part of a flame: real cans are seen long before they light
+                k = m; self.burn[k] = dict(s=m, u=u, n=0, pts=[], lit=None, vis=0, got=0)
             r = self.burn[k]; r['n'] += 1
             if r['n'] < 40 and abs(m - r['s']) < 1.5: r['s'] += .15 * (m - r['s']); r['u'] += .15 * (u - r['u'])
         z.fires = []
@@ -166,12 +189,25 @@ class Eyes:
             if D < -9: del self.burn[k]; continue
             if 3 < D < 60:
                 S = np.empty(36, np.float32); C.fire(p(im, U8), w, h, p(self.view), ct.c_float(D), ct.c_float(r['u']), p(S)); i = int(S.argmax())
+                y = 20.7 / (D + 26.5) - .045; cov = any(b[1] - .075 < y < b[3] + .02 for b in self.bx.reshape(-1, 4)); r['cov'] = r.get('cov', 0) + (cov and 8 < D < 34); vis = self.run and 8 < D < 34 and not cov; r['vis'] += vis      # antlers and flames reach above a banner
                 if S[i] > .35 and S[i] > 1.35 * np.median(S):
-                    ph = np.arange(36) * math.pi / 18; W = S ** 4; an = math.atan2((W * np.sin(ph)).sum(), (W * np.cos(ph)).sum()) / 2; r['pts'] = (r['pts'] + [(t, an, D)])[-60:]
+                    ph = np.arange(36) * math.pi / 18; W = S ** 4; an = math.atan2((W * np.sin(ph)).sum(), (W * np.cos(ph)).sum()) / 2; r['pts'] = (r['pts'] + [(t, an, D)])[-60:]; r['got'] += vis
                     if r['lit'] is None: r['lit'] = t
-            if r['n'] >= 5 and (r['lit'] is not None or D > 28): z.fires.append((r['u'], r['s'], r['pts'], r['lit']))
+            if r['vis'] >= 10 and r['got'] < .3 * r['vis']: continue          # it should burn by now and does not: a battery's rim, a sign
+            if r['n'] >= 5 and (r['lit'] is not None or D > 28 or r.get('cov', 0) > r['vis']): z.fires.append((r['u'], r['s'], self.clock(r, t, D), r['lit']))
+    def clock(self, r, t, D):
+        """Its angle now. Every burner lights lying across the road when he is 38 m away and turns at 60 degrees a second, so the moment he
+        passed that place gives the angle; what is seen of the jets may only correct it a little (banners and icons can look like fire)."""
+        w = -math.pi / 3
+        if D > 38: return []
+        T, S = zip(*self.track); at = r['s'] - 38.0
+        if S[0] <= at and S[-1] >= at: r['t38'] = float(np.interp(at, S, T))
+        base = math.pi + w * (t - r['t38']) if 't38' in r else None; good = [(tt, a) for tt, a, d in r['pts'] if 7 < d < 32]
+        if base is not None: P = [math.remainder(a + w * (t - tt) - base, math.pi) for tt, a in good]; P = [x for x in P if abs(x) < .22]; return [(t, base + (float(np.median(P)) if len(P) >= 4 else 0.0), D)]
+        if len(good) < 3: return []
+        x = [2 * (a + w * (t - tt)) for tt, a in good]; m = max(x, key=lambda q: sum(math.cos(q - y) > .9 for y in x)); x = [math.remainder(y - m, 2 * math.pi) for y in x if math.cos(y - m) > .8]; return [(t, (m + float(np.median(x))) / 2, D)]
     # -------------------------------------------------------------- pickups: kind 0 skate, 1 shield, 2 battery, 3 magnet
-    def pickups(self, t, z, A):
+    def pickups(self, im, t, z, A):
         s = self.s; new = []
         for a in A:
             c, u, hw, d0, d1, n, dm, seen = (float(v) for v in a[:8])
@@ -186,10 +222,21 @@ class Eyes:
         gold = [k for k in new if k[0] == 1]; new = [k for k in new if k[0] != 2 or not any(abs(k[1] - g[1]) < .2 and abs(k[2] - g[2]) < 3 for g in gold)]
         for k in new:
             m = next((q for q in self.pk if abs(q['s'] - k[2]) < 1.6 and abs(q['u'] - k[1]) < .16), None)
-            if m is None: self.pk.append(m := dict(s=k[2], u=k[1], n=0, kind=[0, 0, 0, 0], e=k[3], t=t))
+            if m is None: self.pk.append(m := dict(s=k[2], u=k[1], n=0, kind=[0, 0, 0, 0], e=k[3], t=t, like=[]))
             m['n'] += 1; m['kind'][k[0]] += 1; a = max(.12, 1 / m['n']); m['s'] += a * (k[2] - m['s']); m['u'] += a * (k[1] - m['u']); m['e'] += a * (k[3] - m['e']); m['t'] = t
         self.pk = [q for q in self.pk if q['s'] > s - 3 and (t - q['t'] < .35 or q['s'] - s < 8)]
-        RISE = (.03, .065, 0, .03); z.picks = [(kd := int(np.argmax(q['kind'])), q['u'], q['s'] - RISE[kd] * max(0, q['s'] - s - 5), q['n']) for q in self.pk if q['n'] >= 3]
+        for q in self.pk:
+            D = q['s'] - s
+            if q['kind'][1] and q['kind'][1] == max(q['kind']):
+                if 4 < D < 42 and q['t'] == t: q['like'] = (q['like'] + [like_shield(im, self.view, q['u'], D)])[-15:]
+                m = float(np.median(q['like'])) if len(q['like']) >= 3 else 0.0; q['real'] = m > .71
+                # golden and no shield: the inner jet of a burner.  Its can stands .47 further out; a banner may hide it, so remember it from here
+                if len(q['like']) >= 4 and m < .69 and 9 < D < 31 and self.run:
+                    a, b = q['u'] + math.copysign(.47, q['u']), q['s'] + 1.7
+                    near = [r for r in self.burn.values() if abs(r['s'] - b) < 6.5 and abs(r['u'] - a) < .9]
+                    for r in near: r['n'] = max(5, r['n']); r['lit'] = r['lit'] or t          # its can was seen only a few times before something covered it
+                    if abs(a) < 1.05 and not near: self.burn[b] = dict(s=b, u=a, n=5, pts=[], lit=t, vis=0, got=0)
+        RISE = (.03, .065, 0, .03); z.picks = [(kd := int(np.argmax(q['kind'])), q['u'], q['s'] - RISE[kd] * max(0, q['s'] - s - 5), q['n']) for q in self.pk if q['n'] >= 3 and (q['kind'][1] < max(q['kind']) or q.get('real'))]
     def colour(self, d0=-6, d1=72):
         """The map as a picture (far end on top), for looking at it."""
         i0, n = 7 * 1024 * 131, 3 * 1024 * 131; R = np.frombuffer(self.map, np.float32)[i0:i0 + n].reshape(1024, 131, 3)
