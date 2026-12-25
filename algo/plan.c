@@ -26,6 +26,7 @@ float plan(const Par *P, float u0, const float *S, float shield, const float *so
       float c = cosf(th), z = sinf(th); for (int sg = -1; sg <= 1; sg += 2) for (int q = 0; q <= 11; q++) { float R = .5f + q * .42f, fd = d + sg * R * z; if (fd > -1.1f && fd < 1.1f) { float x = o[0] + sg * R * c / 5.1f; float hw = .055f + .012f * R; add(k, x - hw, x + hw, 1, P, pad); } } }
   }
   for (int i = 0; i < np; i++) { const float *o = pick + 4 * i; int k = 0; while (k <= K && S[k] < o[2] + .6f) k++; if (k > K) continue; if (o[0] == 1) { if (nsh < NL - 1) { shk[nsh] = k; shu[nsh++] = o[1]; } }
+    if (o[3] < 0) { for (int q = 0; q <= K; q++) if (S[q] > o[2] - 1.0f && S[q] < o[2] + 1.8f) for (int j = 0; j < NU; j++) if (fabsf(UL + j * DU - o[1]) < .27f) G[q][j] += .3f * o[3]; continue; }        // to be left lying: keep clear all the way past it
     for (int j = 0; j < NU; j++) { float d = fabsf(UL + j * DU - o[1]); G[k][j] += o[3] * (o[3] < 0 ? d < .26f : d < .10f ? 1 : d < .18f ? 1 - (d - .10f) / .08f : 0); } }
   // layer L > 0: shield L-1 was taken and holds from its moment on
   static float V[2][NL][NU]; static signed char mv[KM][NL][NU]; static unsigned char up[KM][NL][NU]; int J = (int)(P->vmax * P->dt / DU + .5f); if (J > 47) J = 47; if (J < 1) J = 1;

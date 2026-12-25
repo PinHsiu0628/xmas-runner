@@ -18,7 +18,7 @@ def person():                                            # HAND=20,22: the perso
     Mouse.last = st.pop('hand')
 threading.Thread(target=reader, daemon=True).start()
 time.sleep(1.0); N = dict(press=0, move=0, release=0, outside=0); st = dict(t0=None, cur=None, next=None, end=False); moves = []; R = []; way = []
-if 'HAND' in os.environ: threading.Thread(target=person, daemon=True).start()
+if os.environ.get('HAND'): threading.Thread(target=person, daemon=True).start()
 class Capture:
     fails = 0
     def __init__(self, wid, retina=False): pass

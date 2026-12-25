@@ -32,7 +32,7 @@ class Eyes:
     def __init__(self, view=(0, 0, 1, 1)):
         self.view = np.array(view, np.float32); self.map = ct.create_string_buffer(C.map_size()); self.reset()
     def reset(self):
-        C.map_clear(self.map); self.old = []; self.s = 0.0; self.v = V0; self.hist = []; self.u = 0.0; self.mass = 0; self.lock = 0; self.saw = {}; self.wall = []; self.run = False; self.still = 0; self.track = []; self.gg = []; self.fast = False; self.fast_t = self.full_t = None; self.skates = 0; self.burn = {}; self.pk = []; self.energy = None; self.t = None; self.x = .5; self.bad = 0; self.sh_on = None; self.sh_n = 0; self.sh_t = -9.0; self.shield_left = 0.0; self.energy_t = -9.0; self.gift = -9.0
+        C.map_clear(self.map); self.old = []; self.s = 0.0; self.v = V0; self.hist = []; self.u = 0.0; self.mass = 0; self.lock = 0; self.saw = {}; self.wall = []; self.run = False; self.still_t = None; self.track = []; self.gg = []; self.fast = False; self.fast_t = self.full_t = None; self.skates = 0; self.burn = {}; self.pk = []; self.energy = None; self.t = None; self.x = .5; self.bad = 0; self.sh_on = None; self.sh_n = 0; self.sh_t = -9.0; self.shield_left = 0.0; self.energy_t = -9.0; self.gift = -9.0
     # -------------------------------------------------------------- how far he has run
     def odometer(self, im, w, h, t, bx):
         a = np.empty((260, 131), np.float32); C.strip(p(im, U8), w, h, p(self.view), p(a), p(bx), len(bx) // 4); q = ct.c_float(0)
@@ -40,10 +40,14 @@ class Eyes:
         k = 0
         while k < len(self.old) - 1 and t - self.old[k][0] > .13: k += 1
         t1, s1, a1 = self.old[k]; dt = t - t1; want = self.s + self.v * (t - self.t) - s1
-        m = (a < 900) & (a1 < 900); self.still = self.still + 1 if np.abs(a[m] - a1[m]).mean() < .6 else 0
-        if self.still >= 3:                                       # nothing moves: a menu, the end
-            self.run = False; self.lock = 0; self.hist = []; self.v = V0; self.old = (self.old + [(t, self.s, a)])[-9:]; return 0.0
-        if self.run: lo, hi = int((want - 1.2) / .25), int((want + 1.2) / .25) + 1
+        a0 = self.old[-1][2]; m = (a < 900) & (a0 < 900); froze = t - self.still_t if self.still_t else 0.0
+        if np.abs(a[m] - a0[m]).mean() < .6:                      # the same picture again: a hiccup of the mirror (he runs on), or the end of the game
+            self.still_t = self.still_t or self.t
+            if t - self.still_t < .55: self.s += self.v * (t - self.t) if self.run else 0; return 0.0
+            self.run = False; self.lock = 0; self.hist = []; self.v = V0; self.old = [(t, self.s, a)]; return 0.0
+        self.still_t = None
+        if froze > .1: lo, hi = int((want - self.v * froze - 1.6) / .25), int((want + 2.5) / .25) + 1          # the game may have stood still too
+        elif self.run: lo, hi = int((want - 1.2) / .25), int((want + 1.2) / .25) + 1
         elif self.lock > 5: lo, hi = int((want - 1.6) / .25), int((want + 1.6) / .25) + 1
         else: lo, hi = 0, int(48 * dt / .25) + 4
         d = C.shift(p(a1), p(a), max(0, lo), max(2, hi), ct.c_float(0), ct.byref(q)); q = q.value; s = s1 + d
@@ -65,6 +69,7 @@ class Eyes:
         v = self.view; y = int((v[1] + .1392 * v[3]) * h); xs = ((v[0] + np.linspace(.262, .770, 128) * v[2]) * w).astype(int)
         r = im[max(0, y - 3):y + 4, np.clip(xs, 0, w - 1)].astype(np.int16); g = ((r[..., 1] > r[..., 0] + 25) & (r[..., 1] > r[..., 2] + 45)).mean(0) > .35; dark = (r.max(2) < 75).mean(0) > .5
         if g.any() and (g | dark).mean() > .5: self.energy_t = t; e = (np.flatnonzero(g)[-1] + 1) / 128 * 90; self.energy = e if self.energy is None or abs(e - self.energy) < 8 else self.energy + .3 * (e - self.energy)
+        elif self.run and self.energy is not None and self.energy < 14 and dark.mean() > .7 and self.run: self.energy_t = t; self.energy = min(self.energy, 2.0)      # nearly empty: the green is too short to see, he still runs
         # the shield's icon always stands in one of three places and always looks the same; flames, gold trim and banners do not.  It stays 3.73 s
         ys = ((v[1] + ICON_Y * v[3]) * h).astype(int); xs = np.clip(((v[0] + ICON_X * v[2]) * w).astype(int), 0, w - 1); q = im[ys[..., None], xs[:, None, None, :]].astype(np.float32); q -= q.mean((2, 3, 4), keepdims=True)
         on = ((q * ICON).sum((2, 3, 4)) / np.sqrt((q * q).sum((2, 3, 4)) + 1)).max() > .58

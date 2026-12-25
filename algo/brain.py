@@ -6,17 +6,20 @@ P_ = lib('plan'); P_.plan.restype = ct.c_float
 class Par(ct.Structure):
     _fields_ = [(n, ct.c_float) for n in 'dt vmax body soft front back chit csoft cmove cacc umax tpad tgrow ppad cen'.split()] + [('K', ct.c_int)]
 DEF = dict(dt=.0125, vmax=26, body=.10, soft=.16, front=-1.0, back=2.4, chit=120, csoft=8, cmove=.25, cacc=.1, umax=.89, tpad=.05, tgrow=.05, ppad=.02, cen=.5, K=200)
-WORTH = dict(wk=-1.0, wl=-20.0, wf=-20.0, ws=4.0, wc=4.0, wm=10.0, full=45.0, low=45.0)            # skate, shield, battery, magnet; above `full` a battery is worth less and less
+WORTH = dict(wk=.5, wl=-20.0, wf=4.0, wn=0.0, ws=4.0, wc=4.0, wm=10.0, full=45.0, calm=60.0)            # skate, shield, battery, magnet; above `full` a battery is worth less and less
 OMEGA = -math.pi / 3                                    # every burner turns at exactly 60 degrees a second
 LIT = 38.0                                             # ... from lying across the road, starting this far away
 class Planner:
-    def __init__(self, **kw): self.w = dict(WORTH, **{k: v for k, v in kw.items() if k in WORTH}); self.o = dict(DEF, **{k: v for k, v in kw.items() if k in DEF}); self.par = Par(**self.o); self.prev = None; self.hit = 0; self.near = None; self.got = -9.0; self.use = True
-    def worth(self, kind, e):
+    def __init__(self, **kw): self.w = dict(WORTH, **{k: v for k, v in kw.items() if k in WORTH}); self.o = dict(DEF, **{k: v for k, v in kw.items() if k in DEF}); self.par = Par(**self.o); self.prev = None; self.hit = 0; self.near = None; self.got = -9.0; self.use = True; self.fire_s = -999.0
+    def worth(self, kind, e, nth=0):
         """What a pickup is worth, in the units of a collision step (one collision = about 36 battery = 100)."""
         e = 60 if e is None else e
         w = self.w; need = 1.0 if e < w['full'] else max(.12, 1 - (e - w['full']) / (90 - w['full']))
         if e < 25: need = 2.5
-        return {0: w['wk'] if self.n < 13 else (w['wl'] if self.fire or e > w['low'] else w['wf']), 1: w['ws'], 2: w['wc'] * need, 3: w['wm'] * need}[kind]
+        if kind == 0:                                             # the 14th skate makes him fast for 5 s: good for the battery, bad among burners
+            last = nth >= 13 - self.n
+            return (w['wl'] if last else w['wn']) if self.fire else w['wf'] if last else w['wk']
+        return {1: w['ws'], 2: w['wc'] * need, 3: w['wm'] * need}[kind]
     def way(self, z, t0):
         """Metres run at each step: he is fast for exactly 5 s, and that begins .3 s after the 14th skate."""
         t = np.arange(self.par.K + 1) * self.par.dt + (t0 - z.t); v = max(8.0, z.v); a, b = getattr(z, 'fast_in', None), getattr(z, 'fast_left', None)
@@ -34,7 +37,7 @@ class Planner:
             if pts: th = pts[-1][1] + OMEGA * (t0 - pts[-1][0])
             else: th = math.pi + OMEGA * ((t0 - z.t) - (s - z.s - LIT) / v)
             fi.append([u, s - ds, th, OMEGA])
-        self.n = getattr(z, 'skates', 0); self.fire = any(s - z.s > -3 for _, s, _, _ in z.fires); fi = np.array(fi or np.zeros((0, 4)), f); pk = np.array([[k, u, s - ds, self.worth(k, z.energy)] for k, u, s, n in z.picks if s - ds > -.5] or np.zeros((0, 4)), f); pk = pk[np.argsort(pk[:, 2])]
+        self.n = getattr(z, 'skates', 0); self.fire_s = z.s if z.fires else self.fire_s; self.fire = z.s - self.fire_s < self.w['calm']; fi = np.array(fi or np.zeros((0, 4)), f); pk = np.array([[k, u, s - ds, self.worth(k, z.energy, sum(1 for q in z.picks if q[0] == 0 and -.5 + ds < q[2] < s - 1))] for k, u, s, n in z.picks if s - ds > -.5] or np.zeros((0, 4)), f); pk = pk[np.argsort(pk[:, 2])]
         K = self.par.K; out = np.zeros(K + 1, f); hit = ct.c_float(0); prev = None
         if self.prev is not None: q = (t0 - self.prev[0]) / self.par.dt; prev = np.interp(np.arange(K + 1) + q, np.arange(K + 1), self.prev[1]).astype(f)
         # a shield he has just run into protects at once, its icon shows about .2 s later
