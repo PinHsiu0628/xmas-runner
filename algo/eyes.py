@@ -168,7 +168,10 @@ class Eyes:
             D = k['s'] - s; k['h'] = (k['h'] + [k['hit']])[-10:] if k['n'] > 1 or not k['hit'] else k['h']
             if D < -4 or (D > 3.5 and sum(k['h']) < .3 * len(k['h'])): continue
             keep.append(k)
-        self.wall = keep; return [[k['a'], k['b'], k['s'], k['s'] + .8] for k in keep if k['n'] >= 3 and (len(k['h']) < 6 or sum(k['h']) >= .45 * len(k['h']) or k['s'] - s < 3.5)]
+        self.wall = keep
+        # the top bar of a fence (or the flank of an ice block) looks like a second thing 2.5 m behind its feet and within its width; a real second row never stands closer than 3.4 m
+        bar = lambda k: any(1.8 < k['s'] - q['s'] < 3.05 and k['a'] > q['a'] - .1 and k['b'] < q['b'] + .1 and q['n'] >= 3 for q in keep)
+        return [[k['a'], k['b'], k['s'], k['s'] + .8] for k in keep if k['n'] >= 3 and not bar(k) and (len(k['h']) < 6 or sum(k['h']) >= .45 * len(k['h']) or k['s'] - s < 3.5)]
     # -------------------------------------------------------------- saws: a blade slides along its rail
     def saws(self, im, w, h, t, z):
         self.behind = []; hide = lambda c: next((k for k in self.wall if k['n'] >= 8 and k['b'] - k['a'] > .8 and 1.5 < c - k['s'] < 5.5 + .05 * max(0, c - self.s)), None)
