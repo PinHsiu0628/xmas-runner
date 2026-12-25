@@ -21,7 +21,8 @@ def pairs(P):
         if need>.3: out.append((R[i][0],g,round(float(need),2)))
     return out
 if __name__=='__main__':
-    for f,m in (('pc/r2_ff40','real46'),('pc/g1_ff','real45')):
+    # python doublewall.py RESULT:ROADS ... (pc/y_c6:real45); without any: the two it was written for
+    for f,m in ([a.split(':') for a in sys.argv[1:]] or (('pc/r2_ff40','real46'),('pc/g1_ff','real45'))):
         J=json.load(open(f'validation/runs/{f}.json')); E=collections.Counter();H=collections.Counter(); oth=0
         for r in J['runs']:
             P=[o for p in json.load(open(f'realdata/manifests/{m}/{r["game"]}.json'))['pieces'] for o in p['objs']]
