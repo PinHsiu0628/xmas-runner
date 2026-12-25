@@ -9,3 +9,5 @@
 
 `baseline-20261224` (called the "official old version" in earlier reports) is from 12/23 22:08 and **never played in the App**.
 Use: XR_BRAIN_DIR=hist/h2243 XR_HAZ_PT=hazard/hazard_g1f1.pt (and XR_SEG_PT, XR_IMIT, XR_IMIT_PT).
+
+`final` = first candidate of 12/24 (brain 92caf904). `final2` = second candidate (brain 0519d154, played with `XR_STEER_FF=1`); neither has played in the App.

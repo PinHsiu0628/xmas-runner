@@ -25,3 +25,13 @@ All courses are written down beforehand (`realdata/manifests/*/index.json` holds
 ## New steering (XR_STEER_FF), 12/24 evening: development only
 Same 80 courses (dev53). 33 ms a picture: 74 -> 11 hits, x0.15 (0.07-0.24). 50 ms: 25 -> 13, x0.52 (0.28-0.80). Table: ff_dev.txt.
 The old candidate was three times worse at 33 ms than at 50 ms: every earlier bench number was taken at 50 ms, the App's pictures came every 36-50 ms.
+More development results, 33 ms, dev53: XR_HZ2_VLAT=10 16 hits, XR_SHIELD_SURE 18 hits, against 11: neither is taken.
+Whole games, real45 with the opening, 40 ms, 40 same roads: old candidate median 2,548 m, new 4,834 m; hits/km x0.26 (0.18-0.36). Both have one game dead at 1,037 m.
+
+## Second candidate, fixed 2026-12-25 before it played any of the courses below
+Candidate 2 = hist/final2 (brain 0519d154), app_new.env + `XR_STEER_FF=1`. real46, imm47, new51, newi52 have not been played by either candidate.
+- At the App's picture rate: imm47 at 33 ms (i2_ff33, i2_old33) and real46 with the opening at 40 ms (r2_ff40, r2_old40). At 50 ms: imm47 (i2_ff50 against i_best).
+- Rule: candidate 2 replaces candidate 1 only if on imm47 at 33 ms the paired 95% interval of hits/km lies below 1, the target of -30% is met (ratio <= 0.70), at 50 ms its ratio is not above 1, and its median distance on real46 is not shorter.
+- The safety filter with it: i2_ffsafe at 33 ms; the published rule (interval below 1, no worse on App recordings) is unchanged. i_safe/i_best at 50 ms are still played as published.
+- XR_SHIELD_IN (f5_in, dev53) is only a later addition: it would need its own acceptance on new seeds.
+- Roads never seen in development (new51, newi52) and the stress settings are reported, not used to choose. Stress runs and the true-map runs now use candidate 2.
