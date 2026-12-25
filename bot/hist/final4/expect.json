@@ -1,0 +1,24 @@
+{
+ "md5": {
+  "brain": "06b7afe5b3bd2def544b50965eee9ca1",
+  "safety.py": "bb2c2aba49f71be904a22bbc005fe625",
+  "hazard/net.py": "1051186154efad2dd065c53cdd637147",
+  "hazard/hazard.pt": "391d1ac7247cbcd88bebbb9e2ad3985b",
+  "vision/seg.py": "03a8df25bad9c3f6dd9037e79bd09379",
+  "vision/seg.pt": "5762e01bf132aa52ba292348c2d7f45b"
+ },
+ "settings": {
+  "XR_FLOW_FIX": "1",
+  "XR_GEO_FINE": "2",
+  "XR_HARD0": "0.95",
+  "XR_HZ2_TMAX": "0",
+  "XR_HZ2_VLAT": "7",
+  "XR_HZ_LEAD": "0.10",
+  "XR_IMIT": "0",
+  "XR_ROAD_FIX": "1",
+  "XR_SHIELD": "400",
+  "XR_SHIELD_EARLY": "0.1",
+  "XR_SHIELD_V": "3.5",
+  "XR_STEER_FF": "1"
+ }
+}
