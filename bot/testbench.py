@@ -161,12 +161,29 @@ class Bench:
             self.cur = None
             self.save()
 
+    def before_hit(self, h):
+        """What the planner thought 0.8-0.1 s before a hit: [[s before, danger it saw at his planned place at that moment, danger it saw at the place he was
+        hit, its target u], ...], and which batteries its way led over (chase: s from the hit, u; from the game's own list)."""
+        try:
+            th, out, ch = h['now'], [], {}; st = np.asarray(self.brain.path_st, float)
+            U = np.asarray(sys.modules['brain'].COL_U, float); cans = [(d / max(1.0, h.get('speed') or 26.0), x / h['rw']) for d, x in (h.get('cans') or []) + (h.get('took') or [])]
+            for e in self.brain.trace:
+                q = th - e[0]
+                if not 0.1 <= q <= 0.8 or e[6] is None or not len(e[5]): continue
+                g = np.asarray(e[6], float); p = np.asarray(e[5], float); n = min(len(p), len(st), len(g)); ts = st[:n] + e[7]; k = int(np.argmin(np.abs(ts - q))); ks = slice(max(0, k - 1), k + 2)
+                at = lambda u: round(float(g[ks, int(np.argmin(np.abs(U - u)))].max()), 2)
+                out.append([round(q, 2), at(p[k]), at(h['px'] / h['rw']), round(float(e[2]), 2)])
+                for s, u in cans:
+                    if 0.0 < q + s < ts[-1] and abs(float(np.interp(q + s, ts, p[:n])) - u) < 0.15: ch[(round(s, 1), round(u, 1))] = ch.get((round(s, 1), round(u, 1)), 0) + 1
+            return {'plan': out[::max(1, len(out) // 6)], 'chase': [[*k, v, len(out)] for k, v in ch.items()]}
+        except Exception as e: return {'error': repr(e)[:120]}
+
     def hit(self, h):
         """Explain a hit from the AI's recent decisions: seen too late, judged harmless, planned
         through it, or steered too slowly."""
         th = h['now']
         if self.cur is not None:
-            self.cur.setdefault('hit_list', []).append([h['kind'], round(float(self.cur.get('dist', 0))), round(float(h['px']), 2), round(float(h['x']), 2), round(float(h['hw']), 2), [round(float(v), 2) for v in h.get('sh') or []]])
+            self.cur.setdefault('hit_list', []).append([h['kind'], round(float(self.cur.get('dist', 0))), round(float(h['px']), 2), round(float(h['x']), 2), round(float(h['hw']), 2), [round(float(v), 2) for v in h.get('sh') or []], None if h.get('energy') is None else round(float(h['energy']), 1), self.before_hit(h)])      # then: battery after it, what the AI meant to do
         if ESC:
             import pickle
             with open(f'{ESC}.{os.getpid()}.pkl', 'ab') as hf: pickle.dump({'h': dict(h), 'game': (self.cur or {}).get('game'), 'dist': (self.cur or {}).get('dist'), 'fr': getattr(self, 'esc', [])}, hf)

@@ -199,7 +199,7 @@ W.renderer.render = function (scene, camera) {
       }
       if (best) {
         const o = best.o;
-        fetch('/bot/hit', { method: 'POST', body: JSON.stringify({ now: now / 1000, kind: o.kind, x: o.x, hw: o.hw, rw: XR.C.RW, px: G.px, energy: G.energy, sh: XR.lastShield ? [XR.playT - XR.lastShield[0], XR.lastShield[1], XR.lastShield[2]] : null }) }).catch(() => {});
+        fetch('/bot/hit', { method: 'POST', body: JSON.stringify({ now: now / 1000, kind: o.kind, x: o.x, hw: o.hw, rw: XR.C.RW, px: G.px, energy: G.energy, speed: G.speed, cans: XR.ent.pickups.filter((p) => p.alive && p.type === 'can' && Math.abs(p.d - G.dist) < 45).map((p) => [p.d - G.dist, p.x]), took: G.acct ? G.acct.took.slice(-4).map((c) => [c[0] - G.dist, c[2]]) : [], sh: XR.lastShield ? [XR.playT - XR.lastShield[0], XR.lastShield[1], XR.lastShield[2]] : null }) }).catch(() => {});
       }
     }
   }

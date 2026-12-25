@@ -10,8 +10,8 @@ def row(r):
 def load(f): return {r['game']: r for r in json.load(open(f))['runs']}
 for f in ([base] if base else []) + A:
     R = list(load(f).values()); X = np.array([row(r) for r in R]); k = X[:, 0].sum(); p = X.sum(0) / k; m = np.array([r['app_m'] for r in R]); q = [r['reason'] for r in R]; h0 = [x[5] == 0 for x in X]
-    print('%-12s%s %2d games | per km: drain %.1f filled %.1f (lost full %.1f) hurt %.1f = %.2f times | net %+.1f | end: hit %2.0f%% empty %2.0f%% (never hurt %d, once %d, more %d) cap %2.0f%% | m worst %d P10/50/90 %d %d %d' % (os.path.basename(f)[:-5], '' if R[0].get('acct') else '~', len(R), *p[1:6], p[2] - p[1] - p[4],
-        100 * np.mean([x == 'hit' for x in q]), 100 * np.mean([x == 'energy' for x in q]), *[sum(x == 'energy' and c(y[5]) for x, y in zip(q, X)) for c in (lambda n: n == 0, lambda n: n == 1, lambda n: n > 1)], 100 * np.mean([x == 'cap' for x in q]), m.min(), *np.percentile(m, [10, 50, 90])))
+    print('%-12s%s %2d games | per km: drain %.1f filled %.1f (lost full %.1f) hurt %.1f = %.2f times | net %+.1f | end: hit %2.0f%% empty %2.0f%% (never hurt %d, once %d, more %d) cap %2.0f%% | m worst %d P10/50/90 %d %d %d | past 3,000 / 5,000 / 10,000 m: %.0f / %.0f / %.0f%%' % (os.path.basename(f)[:-5], '' if R[0].get('acct') else '~', len(R), *p[1:6], p[2] - p[1] - p[4],
+        100 * np.mean([x == 'hit' for x in q]), 100 * np.mean([x == 'energy' for x in q]), *[sum(x == 'energy' and c(y[5]) for x, y in zip(q, X)) for c in (lambda n: n == 0, lambda n: n == 1, lambda n: n > 1)], 100 * np.mean([x == 'cap' for x in q]), m.min(), *np.percentile(m, [10, 50, 90]), *[100 * np.mean(m >= x) for x in (3000, 5000, 10000)]))
     z = [x for x, o in zip(X, h0) if o]
     if z: z = np.sum(z, 0); print('             games never hurt: %d, net %+.1f a km -> %s' % (sum(h0), (z[2] - z[1]) / z[0], 'lasts for ever' if z[2] >= z[1] else 'empty after %.0f m' % (800 + 90000 / ((z[1] - z[2]) / z[0]))))
 if base:

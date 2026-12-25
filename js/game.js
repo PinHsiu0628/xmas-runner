@@ -188,7 +188,7 @@
       state: 'playing', dist: 0, prevDist: 0, speed: C.SPEED, px: 0, prevPx: 0, vx: 0, time: 0, dragDX: 0,
       energy: C.ENERGY_MAX, gifts: 0, cans: 0, skates: 0, stumble: 0, lastHitT: -9,
       // where the battery went (test bench reports): run out, filled, lost because full, hurt, how often, seconds skating
-      acct: { drain: 0, gain: 0, waste: 0, hurt: 0, nhurt: 0, rush: 0, t: 0, took: [] },
+      acct: { drain: 0, gain: 0, waste: 0, hurt: 0, nhurt: 0, rush: 0, t: 0, took: [], hits: [] },
       combo: 0, lastCan: -9, goalIdx: 0, prevGoal: 0, nextGoal: E.goalAt(0), lowWarned: false, overT: 0,
     });
     G.timers = { magnet: 0, shield: 0, rush: 0 };
@@ -256,7 +256,10 @@
   }
 
   function hurt(o, dmg, atX) {
-    if (G.acct) { G.acct.hurt += Math.min(dmg, Math.max(0, G.energy)); G.acct.nhurt++; }
+    if (G.acct) { G.acct.hurt += Math.min(dmg, Math.max(0, G.energy)); G.acct.nhurt++;
+      // every obstacle on its own: units run, kind, battery before, after (0 at least), really lost, the obstacle's damage, batteries of the last 2 s, his x
+      const b = Math.max(0, G.energy), n2 = G.acct.took.filter((c) => G.time - c[3] <= 2).length;
+      G.acct.hits.push([Math.round(G.dist), o.kind, +b.toFixed(1), +Math.max(0, b - dmg).toFixed(1), +Math.min(dmg, b).toFixed(1), dmg, n2, +G.px.toFixed(2)]); }
     G.energy -= dmg; G.lastHitT = G.time; G.stumble = 1; G.combo = 0;
     flash(); A.hit(); floatText('-' + dmg, 'minus');
     debris(o, 18, atX, 0.6);
@@ -306,7 +309,7 @@
     E.removePickup(p);
     switch (p.type) {
       case 'can':
-        if (G.acct) { const got = Math.min(C.CAN_VALUE, C.ENERGY_MAX - G.energy); G.acct.gain += got; G.acct.waste += C.CAN_VALUE - got; G.acct.took.push([Math.round(p.d), Math.round(G.energy)]); }
+        if (G.acct) { const got = Math.min(C.CAN_VALUE, C.ENERGY_MAX - G.energy); G.acct.gain += got; G.acct.waste += C.CAN_VALUE - got; G.acct.took.push([Math.round(p.d), Math.round(G.energy), +p.x.toFixed(2), +G.time.toFixed(2)]); }
         G.energy = Math.min(C.ENERGY_MAX, G.energy + C.CAN_VALUE); G.cans++;
         floatText('+' + C.CAN_VALUE, 'plus');
         G.combo = G.time - G.lastCan < 0.7 ? G.combo + 1 : 0; G.lastCan = G.time;
