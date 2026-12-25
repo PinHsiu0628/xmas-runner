@@ -53,3 +53,11 @@ XR_FLOW_FIX and XR_ROAD_FIX are not part of candidate 2; they need a comparison 
 - On the App's own pictures the present danger map (candidate 2 + both fixes) covers an obstacle from 0.06-0.09 s before to 0.19-0.25 s after it reaches his feet
   (32 obstacles, 0-3% of pictures without it; `realdata/mapclock.py`). Open loop only: no proof of survival.
 - **Counting:** `hits` counts moments, not obstacles: two obstacles in the same picture (-72) count once. Batteries, distances and deaths are right. Same for all versions.
+
+### Results with the corrected opening (`w_*`, 3090, real45, 40 games, --hudoff 12)
+Dead by 1,057 m / hit by 939 m: h0036 100/100%, h0123 100/100%, h0213 48/95%, h0508 5/22%, h2243 2/28%, candidates 1, 2 and 2+fixes 0/0%.
+If the bench were right, the chance that all six App games died early would be about 0.0002: the bench is still too kind to h0508 and h2243. Picture intervals are not the reason
+(App 36-50 ms, bench 40). Santa's width is not shown to be the reason either (`realdata/bodywidth.py`: passes 0.02-0.10 u from an edge without a hit in the App; error of measurement about 0.1).
+
+### Acceptance, first part: imm47, 33 ms, 60 same roads
+Candidate 1 (`i2_old33`) 51 hits, 0.92/km; candidate 2 (`i2_ff33`) 24 hits, 0.43/km: x0.47 (95% 0.25-0.76). Passes the rule written before (interval below 1, at most 0.70). 50 ms and real46 still to come.
