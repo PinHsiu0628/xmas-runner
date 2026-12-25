@@ -1,0 +1,35 @@
+"""From the scene to the place to be: remembers what was sent, knows where Santa will be when a new move arrives, and asks plan.c."""
+import math
+import numpy as np
+from core import lib, p, ct
+P_ = lib('plan'); P_.plan.restype = ct.c_float
+class Par(ct.Structure):
+    _fields_ = [(n, ct.c_float) for n in 'dt vmax body soft front back chit csoft cmove cacc umax tpad tgrow ppad cen'.split()] + [('K', ct.c_int)]
+DEF = dict(dt=.0125, vmax=12, body=.10, soft=.16, front=-1.0, back=2.4, chit=60, csoft=8, cmove=.25, cacc=.1, umax=.89, tpad=.08, tgrow=.05, ppad=.02, cen=.5, K=200)
+WORTH = dict(wk=1.0, ws=4.0, wc=8.0, wm=10.0, full=45.0)            # skate, shield, battery, magnet; above `full` a battery is worth less and less
+OMEGA = -math.pi / 3                                    # every burner turns at exactly 60 degrees a second
+LIT = 38.0                                             # ... from lying across the road, starting this far away
+class Planner:
+    def __init__(self, **kw): self.w = dict(WORTH, **{k: v for k, v in kw.items() if k in WORTH}); self.o = dict(DEF, **{k: v for k, v in kw.items() if k in DEF}); self.par = Par(**self.o); self.prev = None; self.hit = 0
+    def worth(self, kind, e):
+        """What a pickup is worth, in the units of a collision step (one collision = about 36 battery = 100)."""
+        e = 60 if e is None else e
+        w = self.w; need = 1.0 if e < w['full'] else max(.12, 1 - (e - w['full']) / (90 - w['full']))
+        if e < 25: need = 2.5
+        return {0: w['wk'], 1: w['ws'], 2: w['wc'] * need, 3: w['wm'] * need}[kind]
+    def __call__(self, z, u0, t0):
+        """u0: where he will be at t0 (when a move sent now arrives). -> path from t0 on, one place every dt."""
+        ds = z.s + z.v * (t0 - z.t); v = max(8.0, z.v); f = np.float32
+        so = np.array([[a, b, c - ds, d - ds] for a, b, c, d in z.solid if c - ds < 80] or np.zeros((0, 4)), f)
+        sw = np.array([[u + vu * (t0 - z.t), s - ds, vu] for u, s, vu in z.saws] or np.zeros((0, 3)), f)
+        fi = []
+        for u, s, pts, lit in z.fires:
+            if pts: th = pts[-1][1] + OMEGA * (t0 - pts[-1][0])
+            else: th = math.pi + OMEGA * ((t0 - z.t) - (s - z.s - LIT) / v)
+            fi.append([u, s - ds, th, OMEGA])
+        fi = np.array(fi or np.zeros((0, 4)), f); pk = np.array([[k, u, s - ds, self.worth(k, z.energy)] for k, u, s, n in z.picks if s - ds > -.5] or np.zeros((0, 4)), f); pk = pk[np.argsort(pk[:, 2])]
+        K = self.par.K; out = np.zeros(K + 1, f); hit = ct.c_float(0); prev = None
+        if self.prev is not None: q = (t0 - self.prev[0]) / self.par.dt; prev = np.interp(np.arange(K + 1) + q, np.arange(K + 1), self.prev[1]).astype(f)
+        sh = getattr(z, 'shield_left', None); sh = (1.0 if z.shield else 0) if sh is None else sh
+        P_.plan(ct.byref(self.par), ct.c_float(u0), ct.c_float(v), ct.c_float(sh - (t0 - z.t)), p(so), len(so), p(sw), len(sw), p(fi), len(fi), p(pk), len(pk), p(prev) if prev is not None else None, p(out), ct.byref(hit))
+        self.hit = hit.value; self.prev = (t0, out); return out

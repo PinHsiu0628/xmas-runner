@@ -1,0 +1,161 @@
+"""From a picture to the things on the road, in metres: no learning, only geometry, colour and time.
+
+Everything on the road stands still in the world while Santa runs over it, so each picture is laid onto one long
+map of the road (sight.c). What covers the picture for a moment (banners, gifts, flashes) does not move with the
+road and washes out; what stands on the road gets clearer with every picture."""
+import math
+import numpy as np
+from core import lib, p, ct
+C = lib('sight'); U8 = ct.c_uint8
+for f in ('shift', 'santa_x', 'blade'): getattr(C, f).restype = ct.c_float
+V0, VR = 23.0, 34.5                                     # the App's running and skating speed, m/s
+HALF = 5.1                                              # half the road, m
+FEET = .735                                             # height of his feet in the picture
+
+def u_of_x(x, y=FEET): l, r = .5066 - .694 * y, .5110 + .7256 * y; return (x - (l + r) / 2) / ((r - l) / 2)
+def x_of_u(u, y=FEET): l, r = .5066 - .694 * y, .5110 + .7256 * y; return (l + r) / 2 + u * (r - l) / 2
+
+class Scene:
+    """What the planner gets. All lengths are metres from the same world origin as s."""
+    __slots__ = ('t', 's', 'v', 'u', 'solid', 'rails', 'saws', 'fires', 'picks', 'energy', 'shield', 'moving', 'q', 'rush')
+
+class Eyes:
+    def __init__(self, view=(0, 0, 1, 1)):
+        self.view = np.array(view, np.float32); self.map = ct.create_string_buffer(C.map_size()); self.reset()
+    def reset(self):
+        C.map_clear(self.map); self.old = []; self.s = 0.0; self.v = V0; self.hist = []; self.u = 0.0; self.mass = 0; self.lock = 0; self.saw = {}; self.burn = {}; self.pk = []; self.energy = None; self.t = None; self.x = .5; self.bad = 0; self.shield_n = 0; self.gift = -9.0
+    # -------------------------------------------------------------- how far he has run
+    def odometer(self, im, w, h, t):
+        a = np.empty((260, 131), np.float32); C.strip(p(im, U8), w, h, p(self.view), p(a)); q = ct.c_float(0)
+        if not self.old: self.old = [(t, 0.0, a)]; return 0.0
+        k = 0
+        while k < len(self.old) - 1 and t - self.old[k][0] > .13: k += 1
+        t1, s1, a1 = self.old[k]; dt = t - t1; want = self.s + self.v * (t - self.t) - s1
+        if self.lock > 5: lo, hi = int((want - 1.6) / .25), int((want + 1.6) / .25) + 1
+        else: lo, hi = 0, int(48 * dt / .25) + 4
+        d = C.shift(p(a1), p(a), max(0, lo), max(2, hi), ct.c_float(0), ct.byref(q)); q = q.value; s = s1 + d
+        good = q > (.05 if self.lock > 5 else .16)
+        if good: self.lock = min(20, self.lock + 1); self.bad = 0
+        else:
+            self.bad += 1; s = self.s + self.v * (t - self.t)
+            if self.bad > 8: self.lock = 0
+        s = max(s, self.s)
+        self.hist = [(a_, b_) for a_, b_ in self.hist if t - a_ < .45] + ([(t, s)] if good else [])
+        if len(self.hist) > 4 and self.hist[-1][0] - self.hist[0][0] > .15:
+            T, S = np.array(self.hist).T; T = T - t; wt = np.exp(T / .22); m, ms = (wt * T).sum() / wt.sum(), (wt * S).sum() / wt.sum(); v = (wt * (T - m) * (S - ms)).sum() / max(1e-9, (wt * (T - m) ** 2).sum())
+            if 0 <= v < 48 and q > .08: self.v += .5 * (v - self.v)
+        self.old = (self.old + [(t, s, a)])[-9:]; self.s = s; return q
+    # -------------------------------------------------------------- the battery, the shield
+    def hud(self, im, w, h):
+        v = self.view; y = int((v[1] + .1392 * v[3]) * h); xs = ((v[0] + np.linspace(.262, .770, 128) * v[2]) * w).astype(int)
+        r = im[max(0, y - 3):y + 4, np.clip(xs, 0, w - 1)].astype(np.int16); g = ((r[..., 1] > r[..., 0] + 25) & (r[..., 1] > r[..., 2] + 45)).mean(0) > .35; dark = (r.max(2) < 75).mean(0) > .5
+        if g.any() and (g | dark).mean() > .5: e = (np.flatnonzero(g)[-1] + 1) / 128 * 90; self.energy = e if self.energy is None or abs(e - self.energy) < 8 else self.energy + .3 * (e - self.energy)
+        y0, y1, x0, x1 = (int(q) for q in ((v[1] + .27 * v[3]) * h, (v[1] + .455 * v[3]) * h, (v[0] + .872 * v[2]) * w, (v[0] + .95 * v[2]) * w))
+        b = im[y0:y1:2, x0:x1:2].astype(np.int16); gold = ((b[..., 0] > 150) & (b[..., 1] > 110) & (b[..., 0] - b[..., 2] > 80)).sum(); self.shield_n = self.shield_n + 1 if gold > 14 else 0
+    def boxes(self, im, w, h, t):
+        """Screen places that something covers just now: a gift, an animal on its ribbon."""
+        v = self.view; out = []
+        def cut(x0, y0, x1, y1, st=4): return im[int((v[1] + y0 * v[3]) * h):int((v[1] + y1 * v[3]) * h):st, int((v[0] + x0 * v[2]) * w):int((v[0] + x1 * v[2]) * w):st].astype(np.int16)
+        c = cut(.55, .37, .98, .47); flat = (c[..., 0] > 150) & (c[..., 2] < 70) & (c[..., 1] > 40) & (c[..., 1] < 130)
+        if flat.mean() > .22: out += [.44, .335, 1, .485]
+        c = cut(.36, .14, .64, .28); red = (c[..., 0] > 110) & (c[..., 1] < 75) & (c[..., 2] < 80)
+        if red.mean() > .025 and t - self.gift > 1.3: self.gift = t
+        a = t - self.gift
+        if a < .85: out += [.24, .12, .76, .365]
+        if .6 < a < 1.3: out += [.40, .12, .97, .29]
+        return np.array(out, np.float32)
+    # --------------------------------------------------------------
+    def look(self, im, t):
+        h, w = im.shape[:2]; im = np.ascontiguousarray(im); P = p(im, U8); V = p(self.view)
+        q = self.odometer(im, w, h, t); self.hud(im, w, h)
+        m = ct.c_float(0); x = C.santa_x(P, w, h, V, ct.c_float(self.x if self.mass > 2 else -1), ct.byref(m)); self.mass = m.value
+        if self.mass > 2: self.x = x
+        self.u = u_of_x(self.x); bx = self.boxes(im, w, h, t)
+        C.accum(ct.byref(self.map), P, w, h, V, ct.c_double(self.s), ct.c_float(self.u), p(bx), len(bx) // 4)
+        self.t = t; return self.scene(im, w, h, t, q)
+    def scene(self, im, w, h, t, q):
+        s = self.s; O = np.zeros((160, 7), np.float32); A = np.empty((160, 9), np.float32); np_ = ct.c_int(0)
+        n = C.extract(ct.byref(self.map), ct.c_double(s), p(O), 160, p(A), 160, ct.byref(np_)); O, A = O[:n], A[:np_.value]
+        z = Scene(); z.t, z.s, z.v, z.u, z.q = t, s, self.v, self.u, q; z.energy = self.energy; z.shield = self.shield_n >= 2; z.moving = self.lock > 5; z.rush = self.v > 29
+        full = lambda o: o[0] == 1 or (o[1] < -.85 and o[2] > .85 and o[4] - o[3] < 1.0)          # nothing solid spans the whole road: that is a rail
+        z.rails = [(float(o[3] + s), float(o[4] + s)) for o in O if full(o)]; solid = [[float(o[1]), float(o[2]), float(o[3] + s), float(o[4] + s)] for o in O if not full(o) and not (o[5] > .5 and o[2] - o[1] < .5) and not (o[6] > .5 and o[2] - o[1] < .34)]
+        self.saws(im, w, h, t, z); self.burners(im, w, h, t, z, A); self.pickups(t, z, A)
+        # flames, blades and gold things can look white in the middle: what they explain is no wall
+        def mine(o):
+            for f in z.fires:
+                if o[2] < f[1] + 6.5 and o[3] > f[1] - 6 and o[1] - o[0] < .5 and abs((o[0] + o[1]) / 2 - f[0]) < 1.0: return True
+            for r in z.saws:
+                if r[1] - 1 < o[2] < r[1] + 5 + .1 * (r[1] - s) and o[1] - o[0] < .8: return True
+            for k in z.picks:
+                if o[1] - o[0] < .42 and abs((o[0] + o[1]) / 2 - k[1]) < .15 and k[2] - 2.5 < o[2] < k[2] + 3: return True
+            return False
+        z.solid = [o for o in solid if not mine(o)]; return z
+    # -------------------------------------------------------------- saws: a blade slides along its rail
+    def saws(self, im, w, h, t, z):
+        for a, b in z.rails:
+            m = (a + b) / 2; k = next((k for k in self.saw if abs(k - m) < 1.8), None)
+            if k is None: k = m; self.saw[k] = dict(s=a, pts=[], n=0, t=t)
+            r = self.saw[k]; r['s'] += .2 * (a - r['s']); r['n'] += 1; r['t'] = t
+        z.saws = []
+        for k in list(self.saw):
+            r = self.saw[k]; D = r['s'] - self.s
+            if D < -4 or (t - r['t'] > .35 and 9 < D < 50): del self.saw[k]; continue
+            if 3 < D < 62:
+                b = ct.c_float(0); C.base_at(ct.byref(self.map), ct.c_float(D), ct.byref(b)); q = ct.c_float(0); u = C.blade(p(im, U8), w, h, p(self.view), ct.c_float(D), b, ct.byref(q)); r['pts'] = (r['pts'] + [(t, u, q.value * (1 if D < 30 else .5))])[-40:]
+            P = [x for x in r['pts'] if x[2] > .22 and t - x[0] < .9]
+            if len(P) >= 4:
+                T, U, Q = np.array(P).T; T = T - t; b = np.median(U); ok = np.abs(U - b) < .35; T, U, Q = T[ok], U[ok], Q[ok]
+                if len(T) >= 4:
+                    m, um = (Q * T).sum() / Q.sum(), (Q * U).sum() / Q.sum(); vv = (Q * (T - m) * (U - um)).sum() / ((Q * (T - m) ** 2).sum() + .02 * Q.sum()); r['u'] = (t, um - vv * m, float(np.clip(vv, -.55, .55)))
+            if 'u' in r and r['n'] >= 5: z.saws.append((r['u'][1] + r['u'][2] * (t - r['u'][0]), r['s'], r['u'][2]))
+    # -------------------------------------------------------------- burners: a can that stands still, two jets that turn
+    def burners(self, im, w, h, t, z, A):
+        s = self.s
+        for a in A:
+            if a[0] != 1 or a[2] > .22 or a[7] < 4 or abs(a[1]) > 1.05: continue
+            if a[4] - a[3] < 1.0: continue
+            bat = any(b[0] == 3 and b[8] < 62 and abs(b[1] - a[1]) < .1 and abs(b[3] - a[3]) < 3 for b in A); sh = a[2] > .055 and any(b[0] == 2 and b[2] > .05 and b[5] > .8 * a[5] and abs(b[1] - a[1]) < .06 and abs(b[3] - a[3]) < 1.6 for b in A)
+            if bat or (sh and a[8] > 0):                           # a battery's rim, a shield
+                for k in [k for k in self.burn if self.burn[k]['lit'] is None and abs(k - a[3] - s) < 4 and abs(self.burn[k]['u'] - a[1]) < .15]: del self.burn[k]
+                continue
+            if a[8] < 45: continue
+            m, u = a[3] + s, float(a[1]); k = next((k for k in self.burn if abs(k - m) < 4 and abs(self.burn[k]['u'] - u) < .35), None)
+            if k is None:
+                if a[3] < 14: continue
+                k = m; self.burn[k] = dict(s=m, u=u, n=0, pts=[], lit=None)
+            r = self.burn[k]; r['n'] += 1
+            if r['n'] < 40 and abs(m - r['s']) < 1.5: r['s'] += .15 * (m - r['s']); r['u'] += .15 * (u - r['u'])
+        z.fires = []
+        for k in list(self.burn):
+            r = self.burn[k]; D = r['s'] - s
+            if D < -9: del self.burn[k]; continue
+            if 3 < D < 60:
+                S = np.empty(36, np.float32); C.fire(p(im, U8), w, h, p(self.view), ct.c_float(D), ct.c_float(r['u']), p(S)); i = int(S.argmax())
+                if S[i] > .35 and S[i] > 1.35 * np.median(S):
+                    ph = np.arange(36) * math.pi / 18; W = S ** 4; an = math.atan2((W * np.sin(ph)).sum(), (W * np.cos(ph)).sum()) / 2; r['pts'] = (r['pts'] + [(t, an, D)])[-60:]
+                    if r['lit'] is None: r['lit'] = t
+            if r['n'] >= 5 and (r['lit'] is not None or D > 28): z.fires.append((r['u'], r['s'], r['pts'], r['lit']))
+    # -------------------------------------------------------------- pickups: kind 0 skate, 1 shield, 2 battery, 3 magnet
+    def pickups(self, t, z, A):
+        s = self.s; new = []
+        for a in A:
+            c, u, hw, d0, d1, n, dm, seen = (float(v) for v in a[:8])
+            if c == 3 and a[8] > 62: continue                         # a burner's can is plain orange, a battery is not
+            if c == 1 or seen < 3 or d1 < -1 or abs(u) > 1.0: continue
+            L = d1 - d0
+            if any(abs(b[1] - (d0 + s)) < 5 + .08 * d0 and abs(b[0] - u) < .75 for b in z.fires): continue
+            near = any(-1.5 < d0 + s - r[1] < 6 and abs(r[0] - u) < .35 for r in z.saws)
+            if c == 0 and .05 < hw < .24 and L > .7 and not near: new.append((0, u, d0 + s, d1 + s))
+            elif c == 2 and .06 < hw < .22 and n > 20 and L > 1.2: new.append((1, u, d0 + s, d1 + s))
+            elif c == 3 and .02 < hw < .2 and L > .5: new.append((3 if n > 90 + 200 * (d0 < 10) and hw > .09 else 2, u, d0 + s, d1 + s))
+        gold = [k for k in new if k[0] == 1]; new = [k for k in new if k[0] != 2 or not any(abs(k[1] - g[1]) < .2 and abs(k[2] - g[2]) < 3 for g in gold)]
+        for k in new:
+            m = next((q for q in self.pk if abs(q['s'] - k[2]) < 1.6 and abs(q['u'] - k[1]) < .16), None)
+            if m is None: self.pk.append(m := dict(s=k[2], u=k[1], n=0, kind=[0, 0, 0, 0], e=k[3], t=t))
+            m['n'] += 1; m['kind'][k[0]] += 1; a = max(.12, 1 / m['n']); m['s'] += a * (k[2] - m['s']); m['u'] += a * (k[1] - m['u']); m['e'] += a * (k[3] - m['e']); m['t'] = t
+        self.pk = [q for q in self.pk if q['s'] > s - 3 and (t - q['t'] < .35 or q['s'] - s < 8)]
+        z.picks = [(int(np.argmax(q['kind'])), q['u'], q['s'], q['n']) for q in self.pk if q['n'] >= 3]
+    def colour(self, d0=-6, d1=72):
+        """The map as a picture (far end on top), for looking at it."""
+        i0, n = 7 * 1024 * 131, 3 * 1024 * 131; R = np.frombuffer(self.map, np.float32)[i0:i0 + n].reshape(1024, 131, 3)
+        return R[np.arange(int((self.s + d1) / .25), int((self.s + d0) / .25), -1) % 1024]
