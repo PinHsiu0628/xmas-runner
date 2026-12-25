@@ -69,6 +69,7 @@
     const rnd = rng(seedOf('course', o.seed, o.game)), R = (a, b) => a + rnd() * (b - a), out = [];
     let cur = c.RUNUP + 14, last = -1, ok = new Uint8Array(NX).fill(1), redrawn = 0;
     let open = o.open ? 1 : 0;
+    const SQ = o.sq || [0.92, 1.2];                       // stretching of a piece; the default makes roads 6% longer on average, so 6% emptier than the App's (realdata/density.py)
     if (open) {
       const n = Object.keys(DATA.open)[Math.floor(rnd() * Object.keys(DATA.open).length)], alt = rnd() < 0.125, end = alt ? 862 : 884, pr = rng(seedOf('open', o.seed, o.game)), objs = [];
       for (const q of DATA.open[n].objects) if (800 + q[1] < end) objs.push(...objects(q, 800 * K, false, 1, 0, K, UX, pr));
@@ -81,7 +82,7 @@
         if (lead && tries < 20) i = first1 in DATA.named ? DATA.named[first1] : +first1;
         else do { i = pool[Math.floor(rnd() * pool.length)]; } while (i === last && pool.length > 1);
         const v = open && lead ? 0 : o.vary || (lead && o.vary !== 0);   // the App's beginning is always the same, unmirrored
-        mir = v ? rnd() < 0.5 : false; sq = v ? r4(R(0.92, 1.2)) : 1; dx = v ? r4(R(-0.35, 0.35)) : 0;
+        mir = v ? rnd() < 0.5 : false; sq = v ? r4(R(SQ[0], SQ[1])) : 1; dx = v ? r4(R(-0.35, 0.35)) : 0;
         nx = passes(ok, L[i].objects, L[i].len * K * sq, mir, sq, dx, K, UX, c);
         if (!nx) { redrawn++; if (tries > 60) nx = new Uint8Array(NX).fill(1); }
       }

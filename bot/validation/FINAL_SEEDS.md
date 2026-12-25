@@ -84,3 +84,11 @@ Ruled out so far as the single cause: picture interval, delay, road misread, the
   The chosen one replaces candidate 2 if at 40 ms the paired 95% interval of its metres lies above x1, its P10 is not shorter, dead by 1,057 m is not more often by more than 1 game of 60, and at 50 ms its metres are not below candidate 2's.
   Pieces 921/974/997 (`q3_*`): not more hits than candidate 2 beyond 2 of 60 games in any.
 - The opening stress tests (`ph_*`, `hd_*`, `lg_*`) used the same rules (battery 90, -36, 1.9 a second, hudoff 12), and change only what their name says (width, answer time, pictures a second, misread road).
+
+## 12/25 evening: what limits him, and roads as dense as the App's
+- `realdata/missed.py`: of 15.7-16.7 batteries a km he leaves about 3, nearly all at the road's sides, and only 0.6-0.8 of them could be had at ease. A higher battery worth (300) took no more. Batteries are not where most is to be won.
+- `realdata/density.py`: the made roads hold 17.1-17.5 batteries a km, the App's about 19.3-20.2 (21.0 / 21.9 counted on the maps, less the 1.6-1.8 shields counted there as batteries). Half of the gap: pieces are stretched x0.92-1.2, on average 6% longer, obstacles too.
+  **real55** (seed0 55000, 60 games, `--sq 0.9_1.1`: 18.6 a km, obstacles denser by as much) is reported beside real54. The written acceptance rule stays with real54.
+- `realdata/doublewall.py`: about half of all hits after the opening are one place: a long wall, open at one side, and 4-5.5 units (0.2 s) later a row open in the middle. Met there he is hit 28% of the time (21 of 71 in r2_ff40), elsewhere rarely. Either he stands far out and turns back late, or he cuts the first wall's end.
+- **dw56** (development roads: only the 14 pieces with such a pair, immortal, 20 games): `dw_base` = candidate 3; one change each: `XR_HZ2_ACC` 2 / 6, `XR_HZ2_VLAT=4`, `XR_HZ2_MR=3`, `XR_HZ2_DT1=0.0333`.
+  Rule, written before any result: a change goes on to the ordinary roads (real45, then real54) only if the paired 95% interval of its hits lies below x1 of `dw_base`. The best one only; on real45 its hits a km must not be above candidate 3's.
