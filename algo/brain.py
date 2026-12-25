@@ -6,7 +6,7 @@ P_ = lib('plan'); P_.plan.restype = ct.c_float
 class Par(ct.Structure):
     _fields_ = [(n, ct.c_float) for n in 'dt vmax body soft front back chit csoft cmove cacc umax tpad tgrow ppad cen'.split()] + [('K', ct.c_int)]
 DEF = dict(dt=.0125, vmax=26, body=.10, soft=.16, front=-1.0, back=2.4, chit=120, csoft=8, cmove=.25, cacc=.1, umax=.89, tpad=.05, tgrow=.05, ppad=.02, cen=.5, K=200)
-WORTH = dict(wk=.5, wl=-20.0, wf=4.0, wn=0.0, ws=4.0, wc=4.0, wm=10.0, full=45.0, calm=60.0)            # skate, shield, battery, magnet; above `full` a battery is worth less and less
+WORTH = dict(wk=.5, wl=-20.0, wf=4.0, wn=0.0, ws=4.0, wc=8.0, wm=10.0, full=65.0, calm=60.0, least=.06)            # skate, shield, battery, magnet; above `full` a battery is worth less and less
 OMEGA = -math.pi / 3                                    # every burner turns at exactly 60 degrees a second
 LIT = 38.0                                             # ... from lying across the road, starting this far away
 class Planner:
@@ -14,7 +14,7 @@ class Planner:
     def worth(self, kind, e, nth=0):
         """What a pickup is worth, in the units of a collision step (one collision = about 36 battery = 100)."""
         e = 60 if e is None else e
-        w = self.w; need = 1.0 if e < w['full'] else max(.12, 1 - (e - w['full']) / (90 - w['full']))
+        w = self.w; need = 1.0 if e < w['full'] else max(w['least'], 1 - (e - w['full']) / (90 - w['full']))
         if e < 25: need = 2.5
         if kind == 0:                                             # the 14th skate makes him fast for 5 s: good for the battery, bad among burners
             last = nth >= 13 - self.n
@@ -23,8 +23,8 @@ class Planner:
     def way(self, z, t0):
         """Metres run at each step: he is fast for exactly 5 s, and that begins .3 s after the 14th skate."""
         t = np.arange(self.par.K + 1) * self.par.dt + (t0 - z.t); v = max(8.0, z.v); a, b = getattr(z, 'fast_in', None), getattr(z, 'fast_left', None)
-        if b is not None: V = np.where(t < b, v, 23.0)
-        elif a is not None: V = np.where(t < a, v, 34.5)
+        if b is not None: V = np.where(t < b, v, getattr(z, 'base', 23.0))
+        elif a is not None: V = np.where(t < a, v, getattr(z, 'fastv', 34.5))
         else: V = np.full(len(t), v)
         return np.concatenate([[0], np.cumsum(V[:-1])]) * self.par.dt
     def __call__(self, z, u0, t0):

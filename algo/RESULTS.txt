@@ -1,35 +1,44 @@
 == simulator, App-measured road pieces
-normal         games 30  metres min 3550 p10 7209 median 15000 mean 13200 | reached 15000 m: 73% | hits/km 0.046 {'wall': 11, 'spikes': 3, 'fence': 1, 'flame': 1, 'saw': 1} | died: {'empty': 8} | cans/km 15.8 rush/km 1.04 | 0 s
-noise-x1.5     games 30  metres min 3183 p10 4829 median 15000 mean 12400 | reached 15000 m: 66% | hits/km 0.060 {'wall': 14, 'spikes': 5, 'flame': 2} | died: {'empty': 9, 'hit': 1} | cans/km 15.7 rush/km 1.04 | 0 s
-== the same, delay not what the program starts with
-20ms-later     games 30  metres min 3156 p10 4730 median 15000 mean 12036 | reached 15000 m: 56% | hits/km 0.050 {'fence': 2, 'wall': 10, 'spikes': 5} | died: {'hit': 2, 'empty': 11} | cans/km 15.7 rush/km 1.05 | 0 s
-20ms-later-fixed games 30  metres min 2006 p10 3384 median 5997 mean 7753 | reached 15000 m: 16% | hits/km 0.278 {'wall': 40, 'spikes': 9, 'fence': 7, 'flame': 2} | died: {'empty': 11, 'hit': 14} | cans/km 15.7 rush/km 1.01 | 0 s
-50ms-later     games 30  metres min 3156 p10 4817 median 15000 mean 12235 | reached 15000 m: 63% | hits/km 0.047 {'wall': 10, 'spikes': 3, 'fence': 3} | died: {'hit': 4, 'empty': 7} | cans/km 15.7 rush/km 1.05 | 0 s
-jumps-every-25s games 30  metres min 3550 p10 5934 median 15000 mean 12882 | reached 15000 m: 70% | hits/km 0.041 {'spikes': 4, 'wall': 9, 'saw': 1, 'fence': 1} | died: {'empty': 7, 'hit': 2} | cans/km 15.8 rush/km 1.03 | 0 s
-jitter         games 30  metres min 3151 p10 3948 median 15000 mean 12204 | reached 15000 m: 60% | hits/km 0.085 {'wall': 16, 'spikes': 7, 'flame': 3, 'fence': 3} | died: {'empty': 7, 'hit': 5} | cans/km 15.9 rush/km 1.05 | 0 s
+normal         games 30  metres min 2082 p10 10968 median 14725 mean 13600 | reached 18000 m: 0% | hits/km 0.036 {'wall': 7, 'spikes': 6, 'flame': 1} | died: {'empty': 26, 'hit': 4} | cans/km 15.6 rush/km 1.07 | 0 s
+noise-x1.5     games 30  metres min 2082 p10 6488 median 14635 mean 12608 | reached 18000 m: 0% | hits/km 0.076 {'wall': 17, 'spikes': 5, 'fence': 1, 'flame': 3, 'saw': 1} | died: {'empty': 28, 'hit': 2} | cans/km 15.7 rush/km 1.07 | 0 s
+20ms-later     games 30  metres min 2171 p10 14328 median 14838 mean 14049 | reached 18000 m: 0% | hits/km 0.028 {'wall': 5, 'saw': 2, 'spikes': 3, 'fence': 1} | died: {'empty': 27, 'hit': 3} | cans/km 15.6 rush/km 1.07 | 0 s
+jumps-every-25s games 30  metres min 2082 p10 6698 median 14666 mean 12815 | reached 18000 m: 0% | hits/km 0.047 {'wall': 11, 'flame': 1, 'spikes': 4, 'ice': 1} | died: {'empty': 28, 'hit': 2} | cans/km 15.6 rush/km 1.06 | 0 s
+jitter         games 30  metres min 2082 p10 11378 median 14791 mean 13517 | reached 18000 m: 0% | hits/km 0.063 {'wall': 15, 'spikes': 6, 'flame': 2, 'fence': 1} | died: {'empty': 24, 'hit': 6} | cans/km 15.7 rush/km 1.06 | 0 s
+== the same with the speed upgrade
+speed+5%       games 30  metres min 2210 p10 14552 median 14880 mean 14111 | reached 18000 m: 0% | hits/km 0.033 {'wall': 9, 'spikes': 3, 'flame': 1} | died: {'empty': 30} | cans/km 15.3 rush/km 1.06 | 0 s
+speed+10%      games 30  metres min 2044 p10 7294 median 14972 mean 13540 | reached 18000 m: 0% | hits/km 0.052 {'wall': 10, 'ice': 1, 'saw': 2, 'spikes': 7} | died: {'hit': 4, 'empty': 26} | cans/km 15.1 rush/km 1.04 | 0 s
+speed+20%      games 30  metres min 4864 p10 14640 median 15196 mean 14647 | reached 18000 m: 0% | hits/km 0.089 {'wall': 21, 'flame': 4, 'spikes': 6, 'fence': 4, 'saw': 2} | died: {'empty': 29, 'hit': 1} | cans/km 14.8 rush/km 1.02 | 0 s
 == simulator, invented road pieces
-normal         games 30  metres min 1268 p10 3017 median 5071 mean 6769 | reached 15000 m: 6% | hits/km 0.274 {'flame': 7, 'spikes': 23, 'wall': 4, 'fence': 13, 'saw': 1, 'ice': 1} | died: {'hit': 17, 'empty': 11} | cans/km 14.9 rush/km 0.92 | 0 s
+normal         games 30  metres min 1062 p10 2326 median 5674 mean 6742 | reached 18000 m: 0% | hits/km 0.410 {'flame': 7, 'fence': 30, 'spikes': 22, 'ice': 3, 'wall': 11} | died: {'hit': 18, 'empty': 12} | cans/km 15.8 rush/km 0.90 | 0 s
+speed+10%      games 30  metres min 1581 p10 2994 median 5274 mean 7467 | reached 18000 m: 0% | hits/km 0.410 {'fence': 24, 'wall': 14, 'flame': 11, 'ice': 3, 'spikes': 29, 'saw': 1} | died: {'hit': 18, 'empty': 12} | cans/km 15.4 rush/km 0.93 | 0 s
 == burners only, as close together as the App ever puts them
-normal test                normal speed 73 km, 1 hits, 0.01 per km | skating speed 3 km, 1 hits, 0.30 per km
-noise x1.5                 normal speed 72 km, 3 hits, 0.04 per km | skating speed 4 km, 6 hits, 1.39 per km
-20 ms later than believed  normal speed 74 km, 0 hits, 0.00 per km | skating speed 3 km, 0 hits, 0.00 per km
-== real App pictures, virtual Santa: Mirroring recordings and our own first game
-20261222-021237-0 0.30 km solids 14 fires 9 | recorded way: 9 touches, pickups [0, 0, 0, 0] | planner: 0 touches, pickups [2, 0, 1, 0], moved 44 vs 32 per km
-20261222-021323-0 0.28 km solids 42 fires 18 | recorded way: 10 touches, pickups [1, 0, 1, 0] | planner: 3 touches, pickups [0, 0, 3, 0], moved 43 vs 33 per km
+normal test                normal speed 73 km, 2 hits, 0.03 per km | skating speed 4 km, 4 hits, 1.10 per km
+noise x1.5                 normal speed 72 km, 2 hits, 0.03 per km | skating speed 5 km, 3 hits, 0.64 per km
+20 ms later than believed  normal speed 74 km, 1 hits, 0.01 per km | skating speed 3 km, 0 hits, 0.00 per km
+== real App pictures, virtual Santa: Mirroring recordings and our own two games
+20261222-021237-0 0.30 km solids 14 fires 9 | recorded way: 9 touches, pickups [0, 0, 0, 0] | planner: 0 touches, pickups [2, 0, 3, 0], moved 50 vs 32 per km
+20261222-021323-0 0.28 km solids 42 fires 17 | recorded way: 10 touches, pickups [1, 0, 1, 0] | planner: 3 touches, pickups [0, 0, 3, 0], moved 50 vs 33 per km
 20261222-050824-0 0.30 km solids 28 fires 3 | recorded way: 3 touches, pickups [8, 0, 0, 0] | planner: 0 touches, pickups [8, 0, 8, 0], moved 74 vs 28 per km
-20261222-154509-0 2.27 km solids 124 fires 30 | recorded way: 18 touches, pickups [32, 1, 30, 0] | planner: 4 touches, pickups [23, 1, 44, 0], moved 27 vs 56 per km
-20261222-154509-185 2.29 km solids 119 fires 26 | recorded way: 14 touches, pickups [34, 3, 35, 0] | planner: 2 touches, pickups [26, 5, 52, 0], moved 39 vs 63 per km
-20261222-154509-95 2.41 km solids 105 fires 23 | recorded way: 5 touches, pickups [33, 4, 35, 0] | planner: 0 touches, pickups [27, 3, 51, 0], moved 29 vs 54 per km
-20261222-224349-0 0.38 km solids 8 fires 2 | recorded way: 4 touches, pickups [9, 0, 6, 0] | planner: 0 touches, pickups [8, 0, 19, 0], moved 49 vs 28 per km
-20261223-003605-0 0.28 km solids 15 fires 7 | recorded way: 5 touches, pickups [13, 0, 2, 0] | planner: 1 touches, pickups [9, 0, 11, 0], moved 60 vs 26 per km
-20261223-012326-0 0.24 km solids 13 fires 5 | recorded way: 5 touches, pickups [11, 0, 2, 0] | planner: 1 touches, pickups [11, 0, 7, 0], moved 66 vs 36 per km
-live-20261225-084736-0 0.45 km solids 11 fires 8 | recorded way: 4 touches, pickups [9, 0, 6, 0] | planner: 1 touches, pickups [4, 0, 8, 0], moved 40 vs 44 per km
-km 9.19 recorded 77 planner 12
+20261222-154509-0 2.27 km solids 124 fires 30 | recorded way: 15 touches, pickups [32, 1, 31, 0] | planner: 3 touches, pickups [23, 2, 51, 0], moved 30 vs 56 per km
+20261222-154509-185 2.29 km solids 119 fires 25 | recorded way: 14 touches, pickups [34, 3, 35, 0] | planner: 3 touches, pickups [28, 5, 53, 0], moved 41 vs 63 per km
+20261222-154509-95 2.41 km solids 99 fires 22 | recorded way: 4 touches, pickups [33, 4, 35, 0] | planner: 0 touches, pickups [30, 4, 54, 0], moved 31 vs 54 per km
+20261222-224349-0 0.38 km solids 7 fires 2 | recorded way: 4 touches, pickups [9, 0, 6, 0] | planner: 0 touches, pickups [8, 0, 19, 0], moved 47 vs 28 per km
+20261223-003605-0 0.28 km solids 15 fires 7 | recorded way: 5 touches, pickups [13, 0, 2, 0] | planner: 2 touches, pickups [9, 0, 12, 0], moved 72 vs 26 per km
+20261223-012326-0 0.24 km solids 13 fires 5 | recorded way: 5 touches, pickups [11, 0, 2, 0] | planner: 0 touches, pickups [10, 0, 9, 0], moved 67 vs 36 per km
+live-20261225-084736-0 0.45 km solids 11 fires 8 | recorded way: 4 touches, pickups [8, 0, 6, 0] | planner: 1 touches, pickups [4, 0, 8, 0], moved 44 vs 43 per km
+live-20261225-102820-10 2.43 km solids 91 fires 28 | recorded way: 7 touches, pickups [25, 3, 47, 0] | planner: 0 touches, pickups [32, 3, 54, 0], moved 30 vs 35 per km
+live-20261225-102820-105 2.39 km solids 110 fires 38 | recorded way: 2 touches, pickups [20, 3, 43, 0] | planner: 0 touches, pickups [30, 3, 51, 0], moved 32 vs 32 per km
+live-20261225-102820-200 2.36 km solids 70 fires 12 | recorded way: 4 touches, pickups [25, 2, 48, 0] | planner: 0 touches, pickups [41, 6, 56, 0], moved 29 vs 32 per km
+live-20261225-102820-295 2.43 km solids 127 fires 37 | recorded way: 3 touches, pickups [23, 2, 42, 0] | planner: 0 touches, pickups [28, 2, 54, 0], moved 33 vs 34 per km
+live-20261225-102820-390 2.50 km solids 128 fires 16 | recorded way: 3 touches, pickups [28, 4, 46, 0] | planner: 0 touches, pickups [35, 4, 56, 1], moved 31 vs 33 per km
+live-20261225-102820-485 2.07 km solids 163 fires 40 | recorded way: 3 touches, pickups [18, 0, 18, 0] | planner: 0 touches, pickups [15, 0, 23, 0], moved 34 vs 37 per km
+live-20261225-102820-575 0.62 km solids 106 fires 7 | recorded way: 15 touches, pickups [5, 0, 0, 0] | planner: 0 touches, pickups [7, 0, 0, 0], moved 52 vs 52 per km
+km 23.99 recorded 110 planner 12
 == real App pictures, virtual Santa: the 14.7 km phone recording
-phone-0 2.30 km solids 117 fires 24 | recorded way: 11 touches, pickups [48, 4, 38, 0] | planner: 2 touches, pickups [25, 4, 38, 0], moved 24 vs 63 per km
-phone-186 2.51 km solids 170 fires 11 | recorded way: 7 touches, pickups [44, 2, 35, 0] | planner: 1 touches, pickups [33, 4, 46, 0], moved 32 vs 59 per km
-phone-279 2.51 km solids 170 fires 12 | recorded way: 2 touches, pickups [33, 4, 37, 0] | planner: 0 touches, pickups [27, 4, 42, 0], moved 31 vs 60 per km
-phone-372 2.33 km solids 107 fires 37 | recorded way: 3 touches, pickups [22, 2, 35, 0] | planner: 1 touches, pickups [24, 3, 35, 0], moved 26 vs 51 per km
-phone-465 2.04 km solids 215 fires 21 | recorded way: 49 touches, pickups [17, 2, 17, 0] | planner: 2 touches, pickups [21, 3, 20, 0], moved 38 vs 49 per km
-phone-93 2.50 km solids 97 fires 34 | recorded way: 3 touches, pickups [37, 2, 42, 0] | planner: 0 touches, pickups [33, 3, 49, 0], moved 31 vs 60 per km
-km 14.19 recorded 75 planner 6
+phone-0 2.30 km solids 115 fires 24 | recorded way: 12 touches, pickups [48, 4, 38, 0] | planner: 3 touches, pickups [28, 4, 46, 0], moved 29 vs 63 per km
+phone-186 2.51 km solids 169 fires 11 | recorded way: 7 touches, pickups [44, 2, 35, 0] | planner: 1 touches, pickups [35, 4, 54, 0], moved 33 vs 59 per km
+phone-279 2.51 km solids 170 fires 12 | recorded way: 2 touches, pickups [33, 4, 37, 0] | planner: 0 touches, pickups [34, 4, 58, 0], moved 37 vs 60 per km
+phone-372 2.33 km solids 106 fires 37 | recorded way: 3 touches, pickups [22, 2, 35, 0] | planner: 1 touches, pickups [28, 3, 46, 0], moved 31 vs 51 per km
+phone-465 2.04 km solids 215 fires 20 | recorded way: 49 touches, pickups [17, 2, 17, 0] | planner: 2 touches, pickups [22, 3, 26, 0], moved 41 vs 49 per km
+phone-93 2.50 km solids 97 fires 34 | recorded way: 3 touches, pickups [37, 2, 42, 0] | planner: 0 touches, pickups [32, 3, 57, 0], moved 32 vs 60 per km
+km 14.19 recorded 76 planner 7

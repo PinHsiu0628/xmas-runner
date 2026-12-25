@@ -13,8 +13,8 @@ def road(seed, g, length=13000, file='course.json'):
     return json.load(open(d))
 class World:
     """Santa's feet at s (App metres)."""
-    def __init__(self, R, rng, body=.09, front=-.7, back=2.2):
-        self.R = sorted(R, key=lambda o: o[1]); self.rng = rng; self.s = 800.0; self.u = 0.0; self.v = V0; self.e = 88.0; self.sh = 90 / 23; self.mag = self.rush = 0.0; self.skates = 0; self.full = None; self.t = 0.0; self.i = 0
+    def __init__(self, R, rng, body=.09, front=-.7, back=2.2, up=1.0):
+        self.V, self.VR = V0 * up, VR * up; self.R = sorted(R, key=lambda o: o[1]); self.rng = rng; self.s = 800.0; self.u = 0.0; self.v = self.V; self.e = 88.0; self.sh = 90 / 23; self.mag = self.rush = 0.0; self.skates = 0; self.full = None; self.t = 0.0; self.i = 0
         self.body, self.front, self.back = body, front, back; self.done = set(); self.gone = set(); self.hits = []; self.lit = {}; self.dead = None; self.cans = 0; self.missed = 0; self.saw0 = {}
     def ahead(self, a, b):
         while self.i < len(self.R) and self.R[self.i][1] < self.s - 12: self.i += 1
@@ -29,7 +29,7 @@ class World:
         if j not in self.saw0: self.saw0[j] = self.t
         u = o[2] + o[3] * (self.t - self.saw0[j]); return 1.94 - u if u > .97 else -1.94 - u if u < -.97 else u
     def step(self, dt, u):
-        lo, hi = min(self.u, u) - self.body, max(self.u, u) + self.body; self.u = u; want = VR if self.rush > 0 else V0; self.v += (want - self.v) * (1 - math.exp(-dt * 25)); self.s += self.v * dt; self.t += dt; self.e -= 1.9 * dt
+        lo, hi = min(self.u, u) - self.body, max(self.u, u) + self.body; self.u = u; want = self.VR if self.rush > 0 else self.V; self.v += (want - self.v) * (1 - math.exp(-dt * 25)); self.s += self.v * dt; self.t += dt; self.e -= 1.9 * dt
         if self.full is not None:
             self.full -= dt
             if self.full <= 0: self.full = None; self.skates = 0; self.rush = 5.0; self.nrush = getattr(self, 'nrush', 0) + 1
@@ -41,7 +41,7 @@ class World:
             if j in self.done: continue
             hit = False
             if k in ('wall', 'spikes', 'fence', 'ice'): hit = self.front < -d < self.back and hi > o[2] and lo < o[3]
-            elif k == 'saw': hit = -.6 < -d < 1.4 and abs(self.saw(j, o) - (lo + hi) / 2) < .14 + (hi - lo) / 2
+            elif k == 'saw': hit = -.6 < -d < 1.4 and abs(self.saw(j, o) - (lo + hi) / 2) < .17 + (hi - lo) / 2
             elif k == 'flame':
                 if abs(d) < 1.0: hit = abs(o[2] - (lo + hi) / 2) < .07 + (hi - lo) / 2
                 if not hit and abs(d) < 6.1:
@@ -72,7 +72,7 @@ class SimEyes:
     """What the eyes would report: later, noisier far away, blind behind the gift that pops up at a goal."""
     def __init__(self, w, rng, noise=1.0): self.w, self.rng, self.n, self.seen, self.goal, self.gift = w, rng, noise, {}, w.s + 100, -9
     def look(self):
-        w, g, n = self.w, self.rng.gauss, self.n; z = Scene(); z.t, z.s, z.v, z.u = w.t, w.s, w.v * (1 + n * g(0, .012)), w.u + n * g(0, .012); z.energy, z.shield, z.moving, z.q = w.e, w.sh > 0, True, 1; z.shield_left = max(0.0, w.sh - .2) if 0 < w.sh < 3.1 else 0.0; z.rush = w.rush > 0; z.skates = min(14, w.skates); z.fast_in = w.full; z.fast_left = max(0.0, w.rush + g(0, .03)) if w.rush > 0 else None; z.rails = []
+        w, g, n = self.w, self.rng.gauss, self.n; z = Scene(); z.t, z.s, z.v, z.u = w.t, w.s, w.v * (1 + n * g(0, .012)), w.u + n * g(0, .012); z.energy, z.shield, z.moving, z.q = w.e, w.sh > 0, True, 1; z.shield_left = max(0.0, w.sh - .2) if 0 < w.sh < 3.1 else 0.0; z.rush = w.rush > 0; z.skates = min(14, w.skates); z.fast_in = w.full; z.fast_left = max(0.0, w.rush + g(0, .03)) if w.rush > 0 else None; z.rails = []; z.base, z.fastv = w.V, w.VR
         z.solid, z.saws, z.fires, z.picks = [], [], [], []
         if w.s > self.goal: self.goal += 350; self.gift = w.t
         for j, o in w.ahead(-3, 62):
@@ -98,8 +98,11 @@ def burners(seed, g, cap):
         s += r.choice((r.uniform(9, 16), r.uniform(16, 30), r.uniform(30, 45))); side = -side if r.random() < .7 else side; u = side * r.uniform(.45, .92) if r.random() < .88 else r.uniform(-.4, .4); R.append(['flame', s, u, 0])
         for q in range(r.choice((0, 2, 2))): a = u if r.random() < .35 else r.uniform(-.8, .8); k = r.choice(('can', 'can', 'skate', 'skate', 'skate')); R += [[k, s + r.uniform(-9, 9), a, 0]]
     return R
-def play(seed, g, cap, opt, noise=1.0, lat=.085, fps=30, trace=None, file='course.json', imm=0, late=0.0, adapt=1, probe=1, lags=None):
-    rng = random.Random(seed * 1000 + g); w = World(burners(seed, g, cap) if file == 'burners' else road(seed, g, cap + 700, file), rng); w.skates = 7 if file == 'burners' else 0; ey = SimEyes(w, rng, noise); pl = Planner(**opt); cmds = [(-1, 0.0)]; path = None; tn = 0.0; dt = 1 / 120; belief = lat; est = Lag(lat); pro = Probe() if probe else None
+def desert(R, rng, at):
+    """Both long recordings of the App have hardly a battery left on the road beyond 14,000 m."""
+    return [o for o in R if o[0] != 'can' or o[1] < at - 250 or (o[1] < at + 250 and rng.random() < .4)]
+def play(seed, g, cap, opt, noise=1.0, lat=.085, fps=30, trace=None, file='course.json', imm=0, late=0.0, adapt=1, probe=1, lags=None, dry=0, up=1.0, start=0):
+    rng = random.Random(seed * 1000 + g); R = burners(seed, g, cap) if file == 'burners' else road(seed, g, cap + 700, file); w = World(desert(R, rng, dry) if dry else R, rng, up=up); w.s = start or w.s; w.skates = 7 if file == 'burners' else 0; ey = SimEyes(w, rng, noise); pl = Planner(**opt); cmds = [(-1, 0.0)]; path = None; tn = 0.0; dt = 1 / 120; belief = lat; est = Lag(lat); pro = Probe() if probe else None
     while not w.dead and w.s < cap:
         if imm: w.e = max(w.e, imm)                         # endless battery: every game runs the whole road, so hits per km compare cleanly
         if w.t >= tn:
