@@ -4,6 +4,8 @@ import argparse, json, math, os, random, subprocess, sys, time
 import numpy as np
 from brain import Planner, OMEGA, LIT
 from eyes import Scene, V0, VR
+from lag import Lag, Probe
+LAGS = {'jumps': lambda t, g: .085 + (0, .03, -.02, .045, .01, -.015)[int(t / 25 + g) % 6], 'swing': lambda t, g: .09 + .02 * math.sin(t * .6 + g), 'jitter': lambda t, g: .09 + .012 * math.sin(t * 37) + .01 * math.sin(t * 3.1)}      # delays that change on the way
 HERE = os.path.dirname(os.path.abspath(__file__))
 def road(seed, g, length=13000, file='course.json'):
     d = f"{HERE}/runs/roads/{file.replace('.json', '')}-{seed}/{g}.json"
@@ -96,18 +98,21 @@ def burners(seed, g, cap):
         s += r.choice((r.uniform(9, 16), r.uniform(16, 30), r.uniform(30, 45))); side = -side if r.random() < .7 else side; u = side * r.uniform(.45, .92) if r.random() < .88 else r.uniform(-.4, .4); R.append(['flame', s, u, 0])
         for q in range(r.choice((0, 2, 2))): a = u if r.random() < .35 else r.uniform(-.8, .8); k = r.choice(('can', 'can', 'skate', 'skate', 'skate')); R += [[k, s + r.uniform(-9, 9), a, 0]]
     return R
-def play(seed, g, cap, opt, noise=1.0, lat=.085, fps=30, trace=None, file='course.json', imm=0, late=0.0):
-    rng = random.Random(seed * 1000 + g); w = World(burners(seed, g, cap) if file == 'burners' else road(seed, g, cap + 700, file), rng); w.skates = 7 if file == 'burners' else 0; ey = SimEyes(w, rng, noise); pl = Planner(**opt); cmds = [(-1, 0.0)]; path = None; tn = 0.0; dt = 1 / 120; belief = lat
+def play(seed, g, cap, opt, noise=1.0, lat=.085, fps=30, trace=None, file='course.json', imm=0, late=0.0, adapt=1, probe=1, lags=None):
+    rng = random.Random(seed * 1000 + g); w = World(burners(seed, g, cap) if file == 'burners' else road(seed, g, cap + 700, file), rng); w.skates = 7 if file == 'burners' else 0; ey = SimEyes(w, rng, noise); pl = Planner(**opt); cmds = [(-1, 0.0)]; path = None; tn = 0.0; dt = 1 / 120; belief = lat; est = Lag(lat); pro = Probe() if probe else None
     while not w.dead and w.s < cap:
         if imm: w.e = max(w.e, imm)                         # endless battery: every game runs the whole road, so hits per km compare cleanly
         if w.t >= tn:
-            tn = w.t + max(.012, rng.gauss(1 / fps, .15 / fps)); z = ey.look(); t0 = w.t + belief
+            tn = w.t + max(.012, rng.gauss(1 / fps, .15 / fps)); z = ey.look()
+            if adapt:
+                T, C = np.array(cmds).T; est.add(w.t, z.u, T, C); belief = est.d
+            t0 = w.t + belief
             u0 = z.u + (cmds[-1][1] - next(c for t, c in reversed(cmds) if t <= w.t - belief)) if len(cmds) > 1 else z.u
-            path = (t0, pl(z, u0, t0), cmds[-1][1] - u0)
+            sw = pro.path(z, u0, t0, pl.par.dt, pl.par.K) if pro else None; path = (t0, pl(z, u0, t0) if sw is None else sw, cmds[-1][1] - u0)
             if trace is not None: trace.append((w.t, w.s, z, u0, path[1].copy(), pl.hit))
         if path:                                           # the mouse follows the way continuously; the App shows it after the delay
-            u = float(np.interp(w.t + belief - path[0] + .008, np.arange(len(path[1])) * pl.par.dt, path[1])) + path[2]; cmds.append((w.t, u)); cmds = cmds[-60:]
-        L = lat + late + .012 * math.sin(w.t * 3.1) * noise; w.step(dt, float(np.clip(next((c for t, c in reversed(cmds) if t <= w.t - L), cmds[0][1]), -.95, .95)))
+            u = float(np.interp(w.t + belief - path[0] + .008, np.arange(len(path[1])) * pl.par.dt, path[1])) + path[2]; cmds.append((w.t, u)); cmds = cmds[-90:]
+        L = LAGS[lags](w.t, g) if lags else lat + late + .012 * math.sin(w.t * 3.1) * noise; w.step(dt, float(np.clip(next((c for t, c in reversed(cmds) if t <= w.t - L), cmds[0][1]), -.95, .95)))
     return w
 def job(a):
     w = play(*a); return dict(g=a[1], s=w.s, dead=w.dead, hits=w.hits, cans=w.cans, e=w.e)

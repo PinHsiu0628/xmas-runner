@@ -1,14 +1,18 @@
 == simulator, App-measured road pieces
-normal         games 40  metres min 1290 p10 5689 median 15000 mean 12747 | reached 15000 m: 70% | hits/km 0.044 {'wall': 15, 'saw': 1, 'spikes': 1, 'fence': 4} | died: {'empty': 10, 'hit': 2} | cans/km 15.8 rush/km 1.03 | 0 s
-noise-x1.5     games 40  metres min 1290 p10 3878 median 12644 mean 10668 | reached 15000 m: 37% | hits/km 0.127 {'wall': 27, 'saw': 2, 'flame': 4, 'spikes': 8, 'fence': 9} | died: {'empty': 18, 'hit': 7} | cans/km 15.8 rush/km 1.03 | 0 s
-20ms-later     games 40  metres min 1216 p10 1877 median 4957 mean 6561 | reached 15000 m: 2% | hits/km 0.364 {'wall': 51, 'spikes': 12, 'fence': 17, 'flame': 3, 'saw': 1} | died: {'hit': 17, 'empty': 22} | cans/km 15.7 rush/km 0.98 | 0 s
-20-pictures/s  games 40  metres min 2833 p10 6061 median 15000 mean 12295 | reached 15000 m: 55% | hits/km 0.061 {'fence': 6, 'wall': 14, 'spikes': 7, 'ice': 1} | died: {'empty': 15, 'hit': 3} | cans/km 15.7 rush/km 1.06 | 0 s
+normal         games 30  metres min 3550 p10 7209 median 15000 mean 13200 | reached 15000 m: 73% | hits/km 0.046 {'wall': 11, 'spikes': 3, 'fence': 1, 'flame': 1, 'saw': 1} | died: {'empty': 8} | cans/km 15.8 rush/km 1.04 | 0 s
+noise-x1.5     games 30  metres min 3183 p10 4829 median 15000 mean 12400 | reached 15000 m: 66% | hits/km 0.060 {'wall': 14, 'spikes': 5, 'flame': 2} | died: {'empty': 9, 'hit': 1} | cans/km 15.7 rush/km 1.04 | 0 s
+== the same, delay not what the program starts with
+20ms-later     games 30  metres min 3156 p10 4730 median 15000 mean 12036 | reached 15000 m: 56% | hits/km 0.050 {'fence': 2, 'wall': 10, 'spikes': 5} | died: {'hit': 2, 'empty': 11} | cans/km 15.7 rush/km 1.05 | 0 s
+20ms-later-fixed games 30  metres min 2006 p10 3384 median 5997 mean 7753 | reached 15000 m: 16% | hits/km 0.278 {'wall': 40, 'spikes': 9, 'fence': 7, 'flame': 2} | died: {'empty': 11, 'hit': 14} | cans/km 15.7 rush/km 1.01 | 0 s
+50ms-later     games 30  metres min 3156 p10 4817 median 15000 mean 12235 | reached 15000 m: 63% | hits/km 0.047 {'wall': 10, 'spikes': 3, 'fence': 3} | died: {'hit': 4, 'empty': 7} | cans/km 15.7 rush/km 1.05 | 0 s
+jumps-every-25s games 30  metres min 3550 p10 5934 median 15000 mean 12882 | reached 15000 m: 70% | hits/km 0.041 {'spikes': 4, 'wall': 9, 'saw': 1, 'fence': 1} | died: {'empty': 7, 'hit': 2} | cans/km 15.8 rush/km 1.03 | 0 s
+jitter         games 30  metres min 3151 p10 3948 median 15000 mean 12204 | reached 15000 m: 60% | hits/km 0.085 {'wall': 16, 'spikes': 7, 'flame': 3, 'fence': 3} | died: {'empty': 7, 'hit': 5} | cans/km 15.9 rush/km 1.05 | 0 s
 == simulator, invented road pieces
-normal         games 40  metres min 1247 p10 2159 median 5426 mean 5332 | reached 15000 m: 2% | hits/km 0.463 {'spikes': 32, 'fence': 35, 'flame': 11, 'wall': 5, 'ice': 1} | died: {'hit': 28, 'empty': 11} | cans/km 15.0 rush/km 0.95 | 0 s
+normal         games 30  metres min 1268 p10 3017 median 5071 mean 6769 | reached 15000 m: 6% | hits/km 0.274 {'flame': 7, 'spikes': 23, 'wall': 4, 'fence': 13, 'saw': 1, 'ice': 1} | died: {'hit': 17, 'empty': 11} | cans/km 14.9 rush/km 0.92 | 0 s
 == burners only, as close together as the App ever puts them
-normal test                normal speed 75 km, 1 hits, 0.01 per km | skating speed 2 km, 1 hits, 0.45 per km
-noise x1.5                 normal speed 72 km, 6 hits, 0.08 per km | skating speed 4 km, 6 hits, 1.38 per km
-20 ms later than believed  normal speed 73 km, 10 hits, 0.14 per km | skating speed 3 km, 4 hits, 1.20 per km
+normal test                normal speed 73 km, 1 hits, 0.01 per km | skating speed 3 km, 1 hits, 0.30 per km
+noise x1.5                 normal speed 72 km, 3 hits, 0.04 per km | skating speed 4 km, 6 hits, 1.39 per km
+20 ms later than believed  normal speed 74 km, 0 hits, 0.00 per km | skating speed 3 km, 0 hits, 0.00 per km
 == real App pictures, virtual Santa: Mirroring recordings and our own first game
 20261222-021237-0 0.30 km solids 14 fires 9 | recorded way: 9 touches, pickups [0, 0, 0, 0] | planner: 0 touches, pickups [2, 0, 1, 0], moved 44 vs 32 per km
 20261222-021323-0 0.28 km solids 42 fires 18 | recorded way: 10 touches, pickups [1, 0, 1, 0] | planner: 3 touches, pickups [0, 0, 3, 0], moved 43 vs 33 per km

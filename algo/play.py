@@ -6,15 +6,16 @@ import argparse, collections, json, os, sys, threading, time
 import numpy as np
 from eyes import Eyes, u_of_x
 from brain import Planner
+from lag import Lag, Probe
 HERE = os.path.dirname(os.path.abspath(__file__))
-DELAY, GAIN = .085, 1.765    # the delay is only the first guess: Pilot.measure corrects it while playing
+DELAY, GAIN = .085, 1.765    # the delay is only the first guess: lag.py corrects it while playing
 #                               # a mouse move shows in the captured picture after this long; window widths he moves per width of the mouse
 U_PER_X = GAIN / ((.0044 + 1.4196 * .735) / 2)               # road units he moves per window width of the mouse
 PRESS_Y = .62
 class Pilot:
     """Follows the newest plan with the mouse 120 times a second, on its own thread."""
     def __init__(self, mouse, bounds, clock=time.perf_counter):
-        self.m, self.b, self.clock = mouse, bounds, clock; self.lock = threading.RLock(); self.down = False; self.cmd = collections.deque(maxlen=1800); self.off = 0.0; self.odd = 0; self.fresh = 0; self.plan = None; self.x0 = .5; self.u0 = 0.0; self.quit = False; self.n = 0; self.hand = 0; self.t_press = 0.0; self.delay = DELAY; self.g = 1.0; self.away = []; self.hist = collections.deque(maxlen=800); self.t_meas = 0.0
+        self.m, self.b, self.clock = mouse, bounds, clock; self.lock = threading.RLock(); self.down = False; self.cmd = collections.deque(maxlen=1800); self.off = 0.0; self.odd = 0; self.fresh = 0; self.plan = None; self.x0 = .5; self.u0 = 0.0; self.quit = False; self.n = 0; self.hand = 0; self.t_press = 0.0; self.delay = DELAY; self.g = 1.0; self.away = []; self.lag = Lag(DELAY)
         self.th = threading.Thread(target=self.follow, daemon=True); self.th.start()
     def at(self, t):
         with self.lock:
@@ -26,7 +27,7 @@ class Pilot:
         """Put the finger where the whole road stays inside the window."""
         with self.lock:
             x = float(np.clip(.5 + u / U_PER_X, .14, .86)); X, Y = self.b[0] + x * self.b[2], self.b[1] + PRESS_Y * self.b[3]
-            self.m.press(X, Y); self.down = True; self.hand = 0; self.t_press = self.clock(); self.x0, self.u0 = x, u; self.cmd.clear(); self.hist.clear(); self.cmd.append((self.clock(), u)); self.off = 0.0; self.odd = 0; self.fresh = 12; self.plan = None
+            self.m.press(X, Y); self.down = True; self.hand = 0; self.t_press = self.clock(); self.x0, self.u0 = x, u; self.cmd.clear(); self.lag.reset(); self.cmd.append((self.clock(), u)); self.off = 0.0; self.odd = 0; self.fresh = 12; self.plan = None
     def release(self, at=None):
         with self.lock:
             if self.down: self.m.release_at(*at) if at else self.m.release()
@@ -37,29 +38,16 @@ class Pilot:
             t = self.clock(); own = [c for a, c in self.cmd if t - a < .3] or [self.cmd[-1][1]]; own.append(self.cmd[-1][1]); X = [self.b[0] + (self.x0 + (c - self.u0) / U_PER_X) * self.b[2] for c in own]
             far = abs(y - (self.b[1] + PRESS_Y * self.b[3])) > tol or not min(X) - tol < x < max(X) + tol
             self.hand = self.hand + 1 if far and t - self.t_press > .15 else 0; return self.hand >= 2
-    def measure(self, t):
-        """The delay under which the pictures of the last 12 s agree best with what the mouse did."""
-        H = [h for h in self.hist if t - h[0] < 12]
-        if len(H) < 90 or len(self.cmd) < 40: return
-        T, U = np.array(H).T; C = np.array(self.cmd); ok = T > C[0, 0] + .3; T, U = T[ok], U[ok]
-        if len(T) < 90: return
-        D = np.arange(.06, .2601, .005); E = np.empty(len(D))
-        for i, d in enumerate(D):
-            r = U - C[np.clip(np.searchsorted(C[:, 0], T - d, 'right') - 1, 0, len(C) - 1), 1]; r = np.abs(r - np.median(r)); E[i] = np.minimum(r, .25).mean()
-        i = int(E.argmin())
-        if not 0 < i < len(D) - 1 or np.median(E) < E[i] + .02 or E[i] > .06: return       # too little movement to tell, or no clear answer
-        a, b, c = E[i - 1:i + 2]; best = D[i] + .005 * .5 * (a - c) / max(1e-6, a - 2 * b + c); self.delay += float(np.clip(.5 * (best - self.delay), -.01, .01))
-        x = C[np.clip(np.searchsorted(C[:, 0], T - D[i], 'right') - 1, 0, len(C) - 1), 1]; w = np.ones(len(x))
-        if x.std() < .15: return
-        for _ in range(6): k, o = np.polyfit(x, U, 1, w=w); w = 1 / np.sqrt(np.maximum(np.abs(U - k * x - o), .01))
-        new = self.g + .3 * (min(1.35, max(.75, k)) - self.g); self.off += (self.g - new) * self.cmd[-1][1]; self.g = new      # how far he goes for a move of the mouse
+    def measure(self, t, u):
+        """Each picture teaches a little about the delay and about how far he goes for a move (lag.py)."""
+        C = [(self.t_press - 2.0, self.u0)] + [self.cmd[i] for i in range(max(0, len(self.cmd) - 120), len(self.cmd))] if len(self.cmd) < 1800 else list(self.cmd)[-120:]; T, C = np.array(C).T
+        self.lag.add(t, u, T, C); self.delay = float(self.lag.d); new = self.lag.k; self.off += (self.g - new) * self.cmd[-1][1]; self.g = new
     def seen(self, u, t, sure):
         """Where the picture taken at t shows him, against where the mouse had sent him by then."""
         with self.lock:
             r = u - (self.g * self.at(t - self.delay) + self.off)
             if not sure: return
-            self.hist.append((t, u))
-            if t - self.t_meas > .7: self.t_meas = t; self.measure(t)
+            self.measure(t, u)
             if self.fresh > 0: self.fresh -= 1; self.off += .4 * r; return
             if abs(r) < .12: self.off += .12 * r; self.odd = 0
             else:
@@ -79,7 +67,7 @@ class Pilot:
                         if abs(u - self.cmd[-1][1]) > .002: self.m.move(self.b[0] + x * self.b[2], self.b[1] + PRESS_Y * self.b[3]); self.cmd.append((t, u)); self.n += 1
             time.sleep(max(.001, 1 / 125 - (self.clock() - t)))
 class Player:
-    def __init__(self, pilot, say=print): self.e, self.pl, self.p, self.say = Eyes(), Planner(), pilot, say; self.ok = 0; self.last = None; self.z = None; self.gone = None; self.mass = 0; self.start = None
+    def __init__(self, pilot, say=print): self.e, self.pl, self.p, self.say = Eyes(), Planner(), pilot, say; self.ok = 0; self.last = None; self.z = None; self.gone = None; self.said = self.told = False; self.mass = 0; self.start = None; self.probe = Probe()
     def look(self, im, t):
         """-> the scene, or None when the picture is the same as the one before"""
         k = im[::16, ::16].tobytes()
@@ -95,11 +83,17 @@ class Player:
             self.pl = Planner(); p.press(z.u); self.gone = None; self.start = (t, z.s); self.say('路面在動：開始控制')
         if not self.e.run or t - self.e.energy_t > 1.2:           # the end screen, a menu, a pause
             self.gone = self.gone or t
-            if t - self.gone > .4: self.say('跑步停了（約 %.0f 公尺後），放開滑鼠' % (z.s - self.start[1])); p.release(); self.ok = 0; self.e.reset(); return None
+            if t - self.gone > .4: self.say('跑步停了（約 %.0f 公尺後），放開滑鼠' % (z.s - self.start[1])); p.release(); self.ok = 0; self.e.reset(); self.probe = Probe(); self.said = self.told = False; return None
         else: self.gone = None
         p.seen(z.u, z.t, self.e.mass > 2)
         if not z.moving: return None
-        t0 = z.t + p.delay; u0 = float(np.clip(p.g * p.cmd[-1][1] + p.off, -.95, .95)); z.u = p.g * p.at(z.t - p.delay) + p.off; path = self.pl(z, u0, max(t0, self.p.clock() + p.delay)); p.set(path, self.pl.prev[0], self.pl.par.dt); return path
+        t0 = z.t + p.delay; u0 = float(np.clip(p.g * p.cmd[-1][1] + p.off, -.95, .95)); z.u = p.g * p.at(z.t - p.delay) + p.off; t1 = max(t0, self.p.clock() + p.delay); path = self.probe.path(z, u0, t1, self.pl.par.dt, self.pl.par.K); n = self.probe.t0 is not None and not self.said
+        if n: self.said = True; self.say('開局護盾：左右擺動，量滑鼠延遲')
+        if path is None:
+            if self.said and not self.told: self.told = True; self.say('量到延遲 %.0f 毫秒，靈敏度 %.2f 倍' % (1e3 * p.delay, p.g))
+            path = self.pl(z, u0, t1); t1 = self.pl.prev[0]
+        else: self.pl.prev = None
+        p.set(path, t1, self.pl.par.dt); return path
 def check(mac, record=None):
     cap, post = mac.permissions(); print(f'螢幕錄製權限：{"有" if cap else "沒有"}；控制滑鼠權限（輔助使用）：{"有" if post else "沒有"}')
     if not (cap and post): mac.request_permissions(); print('  請到「系統設定 > 隱私權與安全性」打開「終端機」的這兩項權限，再把終端機完全結束（⌘Q）重開。')
@@ -149,7 +143,7 @@ def main(mac=None, argv=None, clock=time.perf_counter, hook=None):
             t1 = clock(); tm.append(t1 - t)
             if rec and z is not None:
                 f = lambda v: round(float(v), 3)
-                rec.frame(im, t, dict(s=f(z.s), u=f(z.u), e=z.energy and f(z.energy), sh=f(z.shield_left), run=bool(pl.e.run), mass=f(pl.e.mass), down=pilot.down, off=f(pilot.off), delay=f(pilot.delay), g=f(pilot.g), speed=f(z.v), skates=z.skates, fast_in=z.fast_in and f(z.fast_in), fast_left=z.fast_left and f(z.fast_left), cmd=f(pilot.cmd[-1][1]) if pilot.cmd else None, ms=round(1e3 * (t1 - t), 1), hit=pl.pl.hit,
+                rec.frame(im, t, dict(s=f(z.s), u=f(z.u), e=z.energy and f(z.energy), sh=f(z.shield_left), run=bool(pl.e.run), mass=f(pl.e.mass), down=pilot.down, off=f(pilot.off), delay=f(pilot.delay), g=f(pilot.g), sd=round(float(pilot.lag.sd), 4), speed=f(z.v), skates=z.skates, fast_in=z.fast_in and f(z.fast_in), fast_left=z.fast_left and f(z.fast_left), cmd=f(pilot.cmd[-1][1]) if pilot.cmd else None, ms=round(1e3 * (t1 - t), 1), hit=pl.pl.hit,
                     path=None if path is None else [f(q) for q in path[::8]], solid=[[f(q) for q in o] for o in z.solid], saws=[[f(q) for q in o] for o in z.saws], fires=[[f(o[0]), f(o[1]), f(o[2][-1][1]) if o[2] else None] for o in z.fires], picks=[[int(o[0]), f(o[1]), f(o[2])] for o in z.picks]))
             time.sleep(max(.0005, 1 / a.fps - (clock() - t)))
     except KeyboardInterrupt: say('收到停止，結束')
