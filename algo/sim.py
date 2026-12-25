@@ -23,7 +23,7 @@ def pairs(R, rng):
 class World:
     """Santa's feet at s (App metres)."""
     def __init__(self, R, rng, body=.09, front=-.7, back=2.2, up=1.0):
-        self.V, self.VR = V0 * up, VR * up; self.R = sorted(R, key=lambda o: o[1]); self.rng = rng; self.s = 800.0; self.u = 0.0; self.v = self.V; self.e = 88.0; self.sh = 90 / 23; self.mag = self.rush = 0.0; self.skates = 0; self.full = None; self.t = 0.0; self.i = 0
+        self.V, self.VR = V0 * up, VR * up; self.R = sorted(R, key=lambda o: o[1]); self.rng = rng; self.s = 800.0; self.cap = 90.0; self.u = 0.0; self.v = self.V; self.e = 88.0; self.sh = 90 / 23; self.mag = self.rush = 0.0; self.skates = 0; self.full = None; self.t = 0.0; self.i = 0
         self.body, self.front, self.back = body, front, back; self.done = set(); self.gone = set(); self.hits = []; self.lit = {}; self.dead = None; self.cans = 0; self.missed = 0; self.saw0 = {}
     def ahead(self, a, b):
         while self.i < len(self.R) and self.R[self.i][1] < self.s - 12: self.i += 1
@@ -71,7 +71,7 @@ class World:
         if self.e <= 0 and not self.dead: self.dead = 'hit' if self.hits and self.s - self.hits[-1][0] < 5 else 'empty'
     def take(self, j, k):
         self.done.add(j); self.gone.add(j)
-        if k == 'can': self.e = min(90, self.e + 5); self.cans += 1
+        if k == 'can': self.e = min(self.cap, self.e + 5); self.cans += 1
         elif k == 'skate':
             self.skates += 1
             if self.skates == FULL: self.full = .3
@@ -81,7 +81,7 @@ class SimEyes:
     """What the eyes would report: later, noisier far away, blind behind the gift that pops up at a goal."""
     def __init__(self, w, rng, noise=1.0): self.w, self.rng, self.n, self.seen, self.goal, self.gift = w, rng, noise, {}, w.s + 100, -9
     def look(self):
-        w, g, n = self.w, self.rng.gauss, self.n; z = Scene(); z.t, z.s, z.v, z.u = w.t, w.s, w.v * (1 + n * g(0, .012)), w.u + n * g(0, .012); z.energy, z.shield, z.moving, z.q = w.e, w.sh > 0, True, 1; z.shield_left = max(0.0, w.sh - .2) if 0 < w.sh < 3.1 else 0.0; z.rush = w.rush > 0; z.skates = min(FULL, w.skates); z.fast_in = w.full; z.fast_left = max(0.0, w.rush + g(0, .03)) if w.rush > 0 else None; z.rails = []; z.base, z.fastv = w.V, w.VR
+        w, g, n = self.w, self.rng.gauss, self.n; z = Scene(); z.t, z.s, z.v, z.u = w.t, w.s, w.v * (1 + n * g(0, .012)), w.u + n * g(0, .012); z.base, z.fastv = w.V, w.VR; z.energy, z.shield, z.moving, z.q = w.e * 90 / w.cap, w.sh > 0, True, 1; z.shield_left = max(0.0, w.sh - .2) if 0 < w.sh < 3.1 else 0.0; z.rush = w.rush > 0; z.skates = min(FULL, w.skates); z.fast_in = w.full; z.fast_left = max(0.0, w.rush + g(0, .03)) if w.rush > 0 else None; z.rails = []; z.base, z.fastv = w.V, w.VR
         z.solid, z.saws, z.fires, z.picks = [], [], [], []
         if w.s > self.goal: self.goal += 350; self.gift = w.t
         for j, o in w.ahead(-3, 62):
@@ -110,8 +110,8 @@ def burners(seed, g, cap):
 def desert(R, rng, at):
     """Both long recordings of the App have hardly a battery left on the road beyond 14,000 m."""
     return [o for o in R if o[0] != 'can' or o[1] < at - 250 or (o[1] < at + 250 and rng.random() < .4)]
-def play(seed, g, cap, opt, noise=1.0, lat=.085, fps=30, trace=None, file='course.json', imm=0, late=0.0, adapt=1, probe=1, lags=None, dry=0, up=1.0, start=0):
-    rng = random.Random(seed * 1000 + g); R = burners(seed, g, cap) if file == 'burners' else road(seed, g, cap + 700, file); w = World(desert(R, rng, dry) if dry else R, rng, up=up); w.s = start or w.s; w.skates = 4 if file == 'burners' else 0; ey = SimEyes(w, rng, noise); pl = Planner(**opt); cmds = [(-1, 0.0)]; path = None; tn = 0.0; dt = 1 / 120; belief = lat; est = Lag(lat); pro = Probe() if probe else None
+def play(seed, g, cap, opt, noise=1.0, lat=.085, fps=30, trace=None, file='course.json', imm=0, late=0.0, adapt=1, probe=1, lags=None, dry=0, up=1.0, start=0, cap_e=90):
+    rng = random.Random(seed * 1000 + g); R = burners(seed, g, cap) if file == 'burners' else road(seed, g, cap + 700, file); w = World(desert(R, rng, dry) if dry else R, rng, up=up); w.s = start or w.s; w.cap = cap_e; w.e = cap_e - 2.0; w.skates = 4 if file == 'burners' else 0; ey = SimEyes(w, rng, noise); pl = Planner(**opt); cmds = [(-1, 0.0)]; path = None; tn = 0.0; dt = 1 / 120; belief = lat; est = Lag(lat); pro = Probe() if probe else None
     while not w.dead and w.s < cap:
         if imm: w.e = max(w.e, imm)                         # endless battery: every game runs the whole road, so hits per km compare cleanly
         if w.t >= tn:

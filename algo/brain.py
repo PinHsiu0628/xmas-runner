@@ -4,8 +4,8 @@ import numpy as np
 from core import lib, p, ct
 P_ = lib('plan'); P_.plan.restype = ct.c_float
 class Par(ct.Structure):
-    _fields_ = [(n, ct.c_float) for n in 'dt vmax body soft front back chit csoft cmove cacc umax tpad tgrow ppad cen rsaw rback rfront'.split()] + [('K', ct.c_int)]
-DEF = dict(dt=.0125, vmax=26, body=.10, soft=.16, front=-1.0, back=2.4, chit=120, csoft=8, cmove=.25, cacc=.1, umax=.89, tpad=.05, tgrow=.05, ppad=.02, cen=.5, rsaw=.35, rback=.9, rfront=.4, K=200)
+    _fields_ = [(n, ct.c_float) for n in 'dt vmax body soft front back chit csoft cmove cacc umax tpad tgrow ppad cen rsaw rback rfront fast'.split()] + [('K', ct.c_int)]
+DEF = dict(dt=.0125, vmax=26, body=.10, soft=.16, front=-1.0, back=2.4, chit=120, csoft=8, cmove=.25, cacc=.1, umax=.89, tpad=.05, tgrow=.05, ppad=.02, cen=.5, rsaw=.35, rback=.9, rfront=.4, fast=29.0, K=200)
 WORTH = dict(wk=.5, wl=-20.0, wf=10.0, wn=0.0, ws=4.0, wc=8.0, wm=10.0, full=65.0, calm=60.0, least=.06, few=1.5, low=60.0, dk=3.0)            # skate, shield, battery, magnet; above `full` a battery is worth less and less
 OMEGA = -math.pi / 3                                    # every burner turns at exactly 60 degrees a second
 FULL = 9                                               # skates that fill the bar
@@ -45,6 +45,7 @@ class Planner:
             if pts: th = pts[-1][1] + OMEGA * (t0 - pts[-1][0])
             else: th = math.pi + OMEGA * ((t0 - z.t) - (s - z.s - LIT) / v)
             fi.append([u, s - ds, th, OMEGA])
+        self.par.fast = 1.26 * (getattr(z, 'base', None) or 23.0)                     # above this he skates, whatever his speed upgrade
         self.drought(z); self.n = getattr(z, 'skates', 0); self.fire_s = z.s if z.fires else self.fire_s; self.fire = z.s - self.fire_s < self.w['calm']; fi = np.array(fi or np.zeros((0, 4)), f); pk = np.array([[k, u, s - ds, self.worth(k, z.energy, sum(1 for q in z.picks if q[0] == 0 and -.5 + ds < q[2] < s - 1))] for k, u, s, n in z.picks if s - ds > -.5] or np.zeros((0, 4)), f); pk = pk[np.argsort(pk[:, 2])]
         K = self.par.K; out = np.zeros(K + 1, f); hit = ct.c_float(0); prev = None
         if self.prev is not None: q = (t0 - self.prev[0]) / self.par.dt; prev = np.interp(np.arange(K + 1) + q, np.arange(K + 1), self.prev[1]).astype(f)

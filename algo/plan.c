@@ -7,7 +7,7 @@
 #define UL (-.94f)
 #define KM 264
 #define NL 4                        // layers: no new shield, or the 1st / 2nd / 3rd shield ahead taken
-typedef struct { float dt, vmax, body, soft, front, back, chit, csoft, cmove, cacc, umax, tpad, tgrow, ppad, cen, rsaw, rback, rfront; int K; } Par;
+typedef struct { float dt, vmax, body, soft, front, back, chit, csoft, cmove, cacc, umax, tpad, tgrow, ppad, cen, rsaw, rback, rfront, fast; int K; } Par;
 static float H[KM][NU];             // danger of being at u at step k (cost)
 static float G[KM][NU];             // worth picked up there
 static inline float cl(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
@@ -20,9 +20,9 @@ float plan(const Par *P, float u0, const float *S, float shield, const float *so
   int K = P->K > KM - 1 ? KM - 1 : P->K; memset(H, 0, sizeof H); memset(G, 0, sizeof G);
   float shk[NL - 1], shu[NL - 1]; int nsh = 0;
   for (int k = 0; k <= K; k++) { float t = k * P->dt, s = S[k], v = (S[k < K ? k + 1 : k] - S[k < K ? k : k - 1]) / P->dt, pad = P->ppad * (t < .5f ? t / .5f : 1), tp = v * (P->tpad + P->tgrow * t);
-    for (int i = 0; i < ns; i++) { const float *o = solid + 4 * i; float a = o[2] + P->front + (v > 29 ? P->rfront : 0), b = o[2] + P->back + (o[3] - o[2] - .8f) + (v > 29 ? P->rback : 0);      /* skating, an obstacle has caught him up to 2.9 m after its front, one time in four; before its front .5 m was always enough */
+    for (int i = 0; i < ns; i++) { const float *o = solid + 4 * i; float a = o[2] + P->front + (v > P->fast ? P->rfront : 0), b = o[2] + P->back + (o[3] - o[2] - .8f) + (v > P->fast ? P->rback : 0);      /* skating, an obstacle has caught him up to 2.9 m after its front, one time in four; before its front .5 m was always enough */
       if (s > a && s < b) add(k, o[0], o[1], 1, P, pad); else if (s > a - tp && s < b + tp) add(k, o[0], o[1], .5f * (s < a ? 1 - (a - s) / tp : 1 - (s - b) / tp) * (.4f + .6f), P, pad); }
-    for (int i = 0; i < nw; i++) { const float *o = saw + 3 * i; float a = o[1] + P->front, b = o[1] + 1.7f; if (s > a - tp && s < b + tp) { float u = o[0] + o[2] * t; float e = u > .95f ? 1.9f - u : u < -.95f ? -1.9f - u : u; float w = s < a ? .5f * (1 - (a - s) / tp) : s > b ? .5f * (1 - (s - b) / tp) : 1; if (v > 29) add(k, e - .35f, e + .35f, P->rsaw * w, P, pad);      /* skating, a blade has caught him from .43 away about every third time; running, never beyond .22 */ add(k, e - .18f - .05f * t, e + .18f + .05f * t, w, P, pad); } }
+    for (int i = 0; i < nw; i++) { const float *o = saw + 3 * i; float a = o[1] + P->front, b = o[1] + 1.7f; if (s > a - tp && s < b + tp) { float u = o[0] + o[2] * t; float e = u > .95f ? 1.9f - u : u < -.95f ? -1.9f - u : u; float w = s < a ? .5f * (1 - (a - s) / tp) : s > b ? .5f * (1 - (s - b) / tp) : 1; if (v > P->fast) add(k, e - .35f, e + .35f, P->rsaw * w, P, pad);      /* skating, a blade has caught him from .43 away about every third time; running, never beyond .22 */ add(k, e - .18f - .05f * t, e + .18f + .05f * t, w, P, pad); } }
     for (int i = 0; i < nf; i++) { const float *o = fire + 4 * i; float d = o[1] - s; if (d > 6.4f || d < -6.4f) continue; float th = o[2] + o[3] * t; if (fabsf(d) < 1.6f) add(k, o[0] - .07f, o[0] + .07f, 1, P, pad);
       float c = cosf(th), z = sinf(th); for (int sg = -1; sg <= 1; sg += 2) for (int q = 0; q <= 11; q++) { float R = .5f + q * .42f, fd = d + sg * R * z; if (fd > -1.1f && fd < 1.1f) { float x = o[0] + sg * R * c / 5.1f; float hw = .055f + .012f * R; add(k, x - hw, x + hw, 1, P, pad); } } }
   }
