@@ -117,6 +117,12 @@ IMIT_HOR = float(os.environ.get('XR_IMIT_HOR', '0.4'))
 GEO_V2 = os.environ.get('XR_GEO_V2', '1' if PLAN_V == 2 else '0') == '1'
 GEO_PRE = float(os.environ.get('XR_GEO_PRE', 0.04))
 GEO_POST = float(os.environ.get('XR_GEO_POST', 0.12))
+# Two rows of obstacles 0.2 s apart (12/25: half of all hits): the network's map has a moment every 0.1 s, so the way between them closes in
+# the blur. 1: the near guard is worked out at the planner's own moments, and where it sees a thing standing in a column, the network's danger
+# there within GEO_FINE_W s of it is taken for the same thing, at the guard's time. What the guard does not see (what moves) stays the network's.
+GEO_FINE = os.environ.get('XR_GEO_FINE', '0') == '1'
+GEO_FINE_W = float(os.environ.get('XR_GEO_FINE_W', 0.12))
+GEO_FINE_T = float(os.environ.get('XR_GEO_FINE_T', 0.6))     # this far ahead
 GEO_SIG0 = float(os.environ.get('XR_GEO_SIG0', 0.03))
 GEO_SIG1 = float(os.environ.get('XR_GEO_SIG1', 0.08))
 # XR_GEO_MULTI=1: the guard's check that a thing came with the road compares with every picture
@@ -2400,7 +2406,7 @@ class Brain:
         nb[:, :-1] |= m[:, 1:]
         return m & nb
 
-    def _near_guard(self, t, t0, nk, dt_k):
+    def _near_guard(self, t, t0, nk, dt_k, tk=None):
         """Danger from what the picture labelling sees right in front of Santa, on the hazard
         network's grid (step k = dt_k * (k + 1) after t0, grid columns). An obstacle cell in row
         r of the road-aligned grid reaches his feet after r / rate seconds. A tall thing also
@@ -2523,7 +2529,7 @@ class Brain:
         if Rw > 0:
             pad = np.pad(val, ((0, 0), (Rw, Rw)))
             val = np.max(np.stack([pad[:, Rw + d:Rw + d + NC] for d in range(-Rw, Rw + 1)]), 0)
-        tk = dt_k * (np.arange(nk) + 1.0)
+        tk = dt_k * (np.arange(nk) + 1.0) if tk is None else tk
         if GEO_V2:
             # row i of m is i + 1 rows from his feet; its foot reaches him (i + 1) / rate from the
             # frame. The chance that it touches him at the moment tk: tk within [tau - PRE,
@@ -2956,7 +2962,10 @@ class Brain:
         Hu = (H[:, j0] * (1 - fr) + H[:, j1] * fr) * HZ_NET_W
         Qu = Q[:, j0] * (1 - fr) + Q[:, j1] * fr
         if GEO_ON:
-            Hg = self._near_guard(t, t0, HK, HDT)
+            if GEO_FINE and GEO_V2:
+                Hg = None                # below, at the planner's own moments
+            else:
+                Hg = self._near_guard(t, t0, HK, HDT)
             if Hg is not None:
                 Hu = np.maximum(Hu, Hg)
         # the moments planned for, from when the moves already sent arrive (lat from now)
@@ -2976,6 +2985,14 @@ class Brain:
             Hs = np.maximum(Hu[r0], Hu[r1]).astype(np.float32)
         else:
             Hs = (Hu[r0] * (1 - a) + Hu[r1] * a).astype(np.float32)
+        if GEO_ON and GEO_FINE and GEO_V2:
+            Hg = self._near_guard(t, t0, n, 0.0, tk=tau)
+            if Hg is not None:
+                seen = np.zeros_like(Hg)
+                for k in range(n):
+                    seen[k] = Hg[np.abs(st - st[k]) <= GEO_FINE_W].max(0)
+                own = (seen >= 0.5) & (self.lat + st <= GEO_FINE_T)[:, None]     # the guard knows this one: its time counts
+                Hs = np.where(own, Hg, np.maximum(Hs, Hg)).astype(np.float32)
         Qs = (Qu[r0] * (1 - a) + Qu[r1] * a).astype(np.float32)
         Hs[0] = 0.0                       # step 0: where the moves already sent put him
         Qs[0] = 0.0
