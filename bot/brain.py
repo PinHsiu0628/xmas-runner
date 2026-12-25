@@ -158,6 +158,15 @@ HZ2_KEEP = float(os.environ.get('XR_HZ2_KEEP', 0))
 # The smoothing below (STEER_TAU) carries out only 1 - exp(-dt/TAU) of what the plan asks per picture: planned at 7 half
 # widths/s he moved at 4.4 (0.05 s a picture; 4.0 at the App's 0.035), so 'there is still time' was not true and he left
 # too late (12/24, realdata/esc.py). 1: a step of a real sideways move is carried out whole; small ones stay smoothed.
+# The App's beginning is a dash far too fast to measure: its false readings then held on for seconds (or for
+# good: with the search range empty nothing ever lowered the trust in them). 1 = every picture also looks at
+# all shifts, and readings that agree with each other but not with the rate in use replace it.
+# Road edges: an upright strip of the game's display beside the road passed for the road's edge, the horizon came out a whole
+# picture too high and stayed there for 3-4 s after the dash (two App games). 1 = both sides must lean like a road, and
+# several pictures that agree with each other replace what is in use.
+ROAD_FIX = os.environ.get('XR_ROAD_FIX', '0') == '1'
+ROAD_YH = float(os.environ.get("XR_ROAD_YH", 0.25))      # the horizon is at most this far above the picture (picture heights)
+FLOW_FIX = os.environ.get('XR_FLOW_FIX', '0') == '1'
 STEER_FF = float(os.environ.get('XR_STEER_FF', 0))
 HZ2_ACC = float(os.environ.get('XR_HZ2_ACC', 0))
 # a shield (a gold pickup) makes what follows harmless for a few seconds. The App puts one right in front of
@@ -322,6 +331,8 @@ class RoadModel:
         self.tau = 30.0        # colour distance that still counts as asphalt
         self.pending = None
         self.agree = 0
+        self.fits = []         # the last fits (ROAD_FIX)
+        self.doubt = False     # the last fit did not agree with the road in use
         self.miss = 0
         self.version = 0
         self.yh = 0.0
@@ -468,6 +479,13 @@ class RoadModel:
         pl, pr = self._scan(Af, h, w)
         tol = 0.012 * w + 1.0
         fl, fr = self._ransac(pl, tol), self._ransac(pr, tol)
+        if ROAD_FIX and fl is not None and fr is not None:
+            # with the two edges meeting at yh <= -ROAD_YH*h the road would look (nearly) parallel-sided
+            wb = 0.5 * ((fr[0] + fr[1] * h) - (fl[0] + fl[1] * h)); lo = max(0.03, wb / ((1 + ROAD_YH) * h) * 0.75)
+            if fl[1] > -lo:
+                fl = self._ransac(pl, tol, slopes=(-max(3 * lo, 3 * fr[1]), -lo), need=0.1)
+            if fr[1] < lo:
+                fr = self._ransac(pr, tol, slopes=(lo, max(3 * lo, 3 * lo if fl is None else -3 * fl[1])), need=0.1)
         if fl is not None and fr is not None and not (fl[1] < -0.03 and fr[1] > 0.03 and 1 / 3 <= fr[1] / -fl[1] <= 3):
             # the camera looks along the road, so its two edges lean about equally. One that
             # stands (nearly) upright is most likely a straight HUD gauge next to the road, whose
@@ -492,7 +510,7 @@ class RoadModel:
             if ok:
                 yh = (new[2] - new[0]) / (new[1] - new[3])
                 width_bottom = (new[2] + new[3] * h) - (new[0] + new[1] * h)
-                ok = -2.5 * h < yh < 0.3 * h and width_bottom > 0.25 * w
+                ok = (-ROAD_YH if ROAD_FIX else -2.5) * h < yh < 0.3 * h and width_bottom > 0.25 * w
         if not ok:
             self.miss += 1
             if self.miss > 12:
@@ -504,6 +522,14 @@ class RoadModel:
         self.miss = 0
         tolw = 0.035 * w
         if self.valid:
+            self.doubt = self._diff(new, self.p, h) >= tolw
+            if ROAD_FIX:
+                self.fits = self.fits[-7:] + [new]
+                m = np.median(self.fits[-5:], 0)
+                if self.doubt and len(self.fits) >= 5 and self._diff(m, self.p, h) >= tolw \
+                        and sum(self._diff(q, m, h) < tolw for q in self.fits[-5:]) >= 4:
+                    self.p, self.pending, self.agree, self.doubt = m, None, 0, False
+                    new = m
             if self._diff(new, self.p, h) < tolw:
                 self.p = 0.85 * self.p + 0.15 * new
                 self.agree = 0
@@ -1311,6 +1337,7 @@ class Brain:
         self.profs = []
         self.rate = 0.0
         self.rate_ok = 0
+        self.wide = []             # (time, rate) lately found over all shifts (FLOW_FIX)
         self.prevL = None
         self.dema = None
         self.mark = np.zeros(NC, np.float32)
@@ -1557,6 +1584,8 @@ class Brain:
             ks = range(0, kmax + 1)
         errs = {}
         keep = {}
+        if FLOW_FIX:
+            near, ks = ks, range(0, kmax + 1)
         for s in ks:
             a, b = prof[:n - s], prev[s:]
             if len(a) < 12:
@@ -1573,6 +1602,26 @@ class Brain:
             else:
                 errs[s] = float(d.mean())
                 keep[s] = None
+        if FLOW_FIX and len(errs) >= 3:
+            # the best of all shifts: three in a row that agree with each other, but not with the rate in use
+            w = min(errs, key=errs.get)
+            cw = float((prof ** 2).mean() if keep[w] is None else (prof[:n - w][keep[w]] ** 2).mean())
+            if w > 0 and dt >= 0.12 and cw >= 0.5 and errs[w] < 0.2 * cw:
+                sw = float(w)
+                if w - 1 in errs and w + 1 in errs:
+                    den = errs[w - 1] - 2 * errs[w] + errs[w + 1]
+                    if den > 1e-9:
+                        sw += 0.5 * (errs[w - 1] - errs[w + 1]) / den
+                self.wide = [p for p in self.wide[-2:] if t - p[0] < 0.4] + [(t, sw / dt)]
+                v = [p[1] for p in self.wide]
+                if len(v) == 3 and max(v) < 1.25 * min(v) and not (0.75 < self.rate / float(np.median(v)) < 1.33):
+                    self.rate, self.rate_ok = float(np.median(v)), max(4, self.rate_ok)
+                    return
+            else:
+                self.wide = []
+            errs = {q: e for q, e in errs.items() if q in near}
+            if len(errs) < 3:                 # the rate in use cannot even be looked for: do not trust it
+                self.rate_ok = max(0, self.rate_ok - 1)
         if len(errs) < 3:
             return
         s = min(errs, key=errs.get)
@@ -3358,7 +3407,7 @@ class Brain:
         info = {'state': self.state, 'size': (w, h), 'scale': f}
 
         self.road.observe(Af, t)
-        if not self.road.valid or self.fi % 6 == 0:
+        if not self.road.valid or self.fi % (2 if ROAD_FIX and self.road.doubt else 6) == 0:
             self.road.update(Af, h, w)
         self.bar.update(Af, L, C, t, self.fi, look=self.state != IDLE)
         if self.state == PLAY and self.bar.found and self.bar.empty_since is not None and t - self.bar.empty_since > 3.0:

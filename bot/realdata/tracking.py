@@ -9,7 +9,7 @@ HITS = {'20261222-021237': (23.43, 26.72), '20261222-021323': (22.94, 24.24, 24.
         '20261222-224349': (16.96, 18.74, 21.14), '20261223-003605': (18.65, 19.49), '20261223-012326': (16.45, 17.28)}
 def lerp(e, y):
     (x0, y0), (x1, y1) = e; return x0 + (x1 - x0) * (y - y0) / (y1 - y0)
-for g, hs in HITS.items():
+for g, hs in (HITS.items() if __name__ == "__main__" else ()):
     if not os.path.exists(os.path.join(HERE, 'santa', g + '.npz')): continue
     d = os.path.join(BOT, 'recordings', g); L = [json.loads(l) for l in gzip.open(d + '/ai.jsonl.gz', 'rt')]; Z = np.load(os.path.join(HERE, 'santa', g + '.npz')); W = 435.0; t0 = L[0]['t']
     new = {r['v']: r for r in apptest.collect_cached(d, os.path.join(BOT, 'brain.py'), {'XR_IMIT': '0'})['rows'] if 'u' in r}

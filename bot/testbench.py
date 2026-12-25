@@ -75,6 +75,26 @@ sys.path.insert(0, HERE)
 if os.environ.get('XR_BRAIN_DIR'):         # an older version of the AI (hist/): its brain.py, everything else as now
     sys.path.insert(0, os.path.join(HERE, os.environ['XR_BRAIN_DIR']))
 from brain import Brain  # noqa: E402
+if os.environ.get('XR_FAULT_ROAD'):        # "878,887": until so many App metres (in turns) the road is seen as it was in two real App games
+    import brain as _B                     # (realdata/horizon_app.py): horizon 1.14 pictures too high, half width x0.93, centre off -0.055
+    _FT = [float(v) for v in os.environ['XR_FAULT_ROAD'].split(',')]; _up, _st = _B.RoadModel.update, _B.Brain.step
+    def _update(self, Af, h, w):
+        if getattr(self, 'true_p', None) is not None: self.p, self.true_p = self.true_p, None
+        _up(self, Af, h, w)
+        if self.valid: self.yh = (self.p[2] - self.p[0]) / (self.p[1] - self.p[3]); self.fault(h)
+    def _fault(self, h):
+        if not self.valid or not getattr(self, 'fault_on', False) or getattr(self, 'true_p', None) is not None: return
+        y = .7 * h; hw = self.hw(y); c = self.xc(y) - .055 * hw; hw *= .93; yh = -1.14 * h; m = hw / (y - yh)
+        self.true_p = self.p; self.p = np.array([c + m * yh, -m, c - m * yh, m]); self.yh = yh; self.version += 1
+    def _step(self, frame, t):
+        on = self.state == _B.PLAY and BENCH is not None and ((BENCH.cur or {}).get('dist') or 1e9) * 23 / 26 < _FT[((BENCH.cur or {}).get('game') or 0) % len(_FT)]
+        if on != getattr(self.road, 'fault_on', False):
+            self.road.fault_on = on
+            if on and self.size: self.road.fault(self.size[0])
+            elif getattr(self.road, 'true_p', None) is not None:
+                r = self.road; r.p, r.true_p = r.true_p, None; r.yh = (r.p[2] - r.p[0]) / (r.p[1] - r.p[3]); r.version += 1
+        return _st(self, frame, t)
+    _B.RoadModel.update, _B.RoadModel.fault, _B.Brain.step = _update, _fault, _step
 
 
 def log(msg):
