@@ -23,7 +23,7 @@ class Eyes:
     def __init__(self, view=(0, 0, 1, 1)):
         self.view = np.array(view, np.float32); self.map = ct.create_string_buffer(C.map_size()); self.reset()
     def reset(self):
-        C.map_clear(self.map); self.old = []; self.s = 0.0; self.v = V0; self.hist = []; self.u = 0.0; self.mass = 0; self.lock = 0; self.saw = {}; self.burn = {}; self.pk = []; self.energy = None; self.t = None; self.x = .5; self.bad = 0; self.shield_n = 0; self.gift = -9.0
+        C.map_clear(self.map); self.old = []; self.s = 0.0; self.v = V0; self.hist = []; self.u = 0.0; self.mass = 0; self.lock = 0; self.saw = {}; self.wall = []; self.run = False; self.burn = {}; self.pk = []; self.energy = None; self.t = None; self.x = .5; self.bad = 0; self.shield_n = 0; self.gift = -9.0
     # -------------------------------------------------------------- how far he has run
     def odometer(self, im, w, h, t):
         a = np.empty((260, 131), np.float32); C.strip(p(im, U8), w, h, p(self.view), p(a)); q = ct.c_float(0)
@@ -31,7 +31,8 @@ class Eyes:
         k = 0
         while k < len(self.old) - 1 and t - self.old[k][0] > .13: k += 1
         t1, s1, a1 = self.old[k]; dt = t - t1; want = self.s + self.v * (t - self.t) - s1
-        if self.lock > 5: lo, hi = int((want - 1.6) / .25), int((want + 1.6) / .25) + 1
+        if self.run: lo, hi = int((want - 1.2) / .25), int((want + 1.2) / .25) + 1
+        elif self.lock > 5: lo, hi = int((want - 1.6) / .25), int((want + 1.6) / .25) + 1
         else: lo, hi = 0, int(48 * dt / .25) + 4
         d = C.shift(p(a1), p(a), max(0, lo), max(2, hi), ct.c_float(0), ct.byref(q)); q = q.value; s = s1 + d
         good = q > (.05 if self.lock > 5 else .16)
@@ -44,6 +45,8 @@ class Eyes:
         if len(self.hist) > 4 and self.hist[-1][0] - self.hist[0][0] > .15:
             T, S = np.array(self.hist).T; T = T - t; wt = np.exp(T / .22); m, ms = (wt * T).sum() / wt.sum(), (wt * S).sum() / wt.sum(); v = (wt * (T - m) * (S - ms)).sum() / max(1e-9, (wt * (T - m) ** 2).sum())
             if 0 <= v < 48 and q > .08: self.v += .5 * (v - self.v)
+        self.run = self.lock > 5 and (self.run or self.v > 20)
+        if self.run: self.v = min(37.0, max(20.0, self.v))        # he runs or he skates, nothing slower
         self.old = (self.old + [(t, s, a)])[-9:]; self.s = s; return q
     # -------------------------------------------------------------- the battery, the shield
     def hud(self, im, w, h):
@@ -77,19 +80,47 @@ class Eyes:
         s = self.s; O = np.zeros((160, 7), np.float32); A = np.empty((160, 9), np.float32); np_ = ct.c_int(0)
         n = C.extract(ct.byref(self.map), ct.c_double(s), p(O), 160, p(A), 160, ct.byref(np_)); O, A = O[:n], A[:np_.value]
         z = Scene(); z.t, z.s, z.v, z.u, z.q = t, s, self.v, self.u, q; z.energy = self.energy; z.shield = self.shield_n >= 2; z.moving = self.lock > 5; z.rush = self.v > 29
-        full = lambda o: o[0] == 1 or (o[1] < -.85 and o[2] > .85 and o[4] - o[3] < 1.0)          # nothing solid spans the whole road: that is a rail
-        z.rails = [(float(o[3] + s), float(o[4] + s)) for o in O if full(o)]; solid = [[float(o[1]), float(o[2]), float(o[3] + s), float(o[4] + s)] for o in O if not full(o) and not (o[5] > .5 and o[2] - o[1] < .5) and not (o[6] > .5 and o[2] - o[1] < .34)]
+        full = lambda o: o[0] == 1 or (o[0] == 0 and o[1] < -.85 and o[2] > .85 and o[4] - o[3] < 1.0)          # nothing solid spans the whole road: that is a rail
+        z.rails = [(float(o[3] + s), float(o[4] + s)) for o in O if full(o)]; solid = [[float(o[1]), float(o[2]), float(o[3] + s), float(o[0])] for o in O if not full(o) and not (o[5] > .5 and o[2] - o[1] < .5) and not (o[6] > .5 and o[2] - o[1] < .34)]
         self.saws(im, w, h, t, z); self.burners(im, w, h, t, z, A); self.pickups(t, z, A)
         # flames, blades and gold things can look white in the middle: what they explain is no wall
         def mine(o):
             for f in z.fires:
-                if o[2] < f[1] + 6.5 and o[3] > f[1] - 6 and o[1] - o[0] < .5 and abs((o[0] + o[1]) / 2 - f[0]) < 1.0: return True
+                if f[1] - 6.8 < o[2] < f[1] + 6.5 and o[1] - o[0] < .5 and abs((o[0] + o[1]) / 2 - f[0]) < 1.0: return True
             for r in z.saws:
                 if r[1] - 1 < o[2] < r[1] + 5 + .1 * (r[1] - s) and o[1] - o[0] < .8: return True
             for k in z.picks:
                 if o[1] - o[0] < .42 and abs((o[0] + o[1]) / 2 - k[1]) < .15 and k[2] - 2.5 < o[2] < k[2] + 3: return True
             return False
-        z.solid = [o for o in solid if not mine(o)]; return z
+        z.solid = self.walls(t, [o for o in solid if not mine(o)], z); return z
+    # -------------------------------------------------------------- walls, spikes, fences: remembered while he comes closer
+    def walls(self, t, new, z):
+        s = self.s; new = sorted(([a, b, c + .028 * max(0, c - s - 5), d] for a, b, c, d in new), key=lambda o: o[2]); hid = [o for o in new if o[3] == 2]; new = [o for o in new if o[3] == 0]; one = []
+        for o in new:                                             # pieces of one row side by side are one
+            m = next((q for q in one if abs(q[2] - o[2]) < 1.3 and min(q[1], o[1]) - max(q[0], o[0]) > -.14), None)
+            if m: m[0], m[1], m[2] = min(m[0], o[0]), max(m[1], o[1]), (m[2] + o[2]) / 2
+            else: one.append(list(o))
+        for o in hid:                                             # the foot is hidden, so the place is rough: the part of the same row that shows it knows better
+            m = next((q for q in one if abs(q[2] - o[2]) < 2.6 and -.14 < min(q[1], o[1]) - max(q[0], o[0]) < .12), None)
+            if m: m[0], m[1] = min(m[0], o[0]), max(m[1], o[1])
+            elif not any(abs(q[2] - o[2]) < 1.5 and min(q[1], o[1]) - max(q[0], o[0]) > 0 for q in one): one.append(o)
+        for k in self.wall: k['hit'] = 0
+        for o in one:
+            if any(abs(r['s'] - o[2]) < 1.3 and r['n'] >= 5 for r in self.saw.values()): continue
+            if o[1] - o[0] < .7 and any(k == 0 and n > 6 and o[0] - .05 < u < o[1] + .05 and abs(ps - o[2]) < 1.4 for k, u, ps, n in z.picks): continue
+            best = None; bq = .3
+            for k in self.wall:
+                if abs(k['s'] - o[2]) < 1.5 and not k['hit']:
+                    q = (min(k['b'], o[1]) - max(k['a'], o[0])) / (max(k['b'], o[1]) - min(k['a'], o[0]))
+                    if q > bq: best, bq = k, q
+            if best is None: self.wall.append(dict(a=o[0], b=o[1], s=o[2], n=1, hit=1, h=[1])); continue
+            k = best; k['hit'] = 1; k['n'] += 1; g = max(.25, 1 / k['n']) if o[2] - s > 2.5 else 0; k['a'] += g * (o[0] - k['a']); k['b'] += g * (o[1] - k['b']); k['s'] += g * (o[2] - k['s'])
+        keep = []
+        for k in self.wall:
+            D = k['s'] - s; k['h'] = (k['h'] + [k['hit']])[-10:] if k['n'] > 1 or not k['hit'] else k['h']
+            if D < -4 or (D > 3.5 and sum(k['h']) < .3 * len(k['h'])): continue
+            keep.append(k)
+        self.wall = keep; return [[k['a'], k['b'], k['s'], k['s'] + .8] for k in keep if k['n'] >= 3 and (len(k['h']) < 6 or sum(k['h']) >= .45 * len(k['h']) or k['s'] - s < 3.5)]
     # -------------------------------------------------------------- saws: a blade slides along its rail
     def saws(self, im, w, h, t, z):
         for a, b in z.rails:
@@ -114,7 +145,7 @@ class Eyes:
         for a in A:
             if a[0] != 1 or a[2] > .22 or a[7] < 4 or abs(a[1]) > 1.05: continue
             if a[4] - a[3] < 1.0: continue
-            bat = any(b[0] == 3 and b[8] < 62 and abs(b[1] - a[1]) < .1 and abs(b[3] - a[3]) < 3 for b in A); sh = a[2] > .055 and any(b[0] == 2 and b[2] > .05 and b[5] > .8 * a[5] and abs(b[1] - a[1]) < .06 and abs(b[3] - a[3]) < 1.6 for b in A)
+            bat = any(b[0] == 3 and b[8] < 62 and abs(b[1] - a[1]) < .1 and abs(b[3] - a[3]) < 3 for b in A); sh = a[2] > .085 and any(b[0] == 2 and b[2] > .10 and b[5] > .8 * a[5] and abs(b[1] - a[1]) < .06 and abs(b[3] - a[3]) < 1.6 for b in A)
             if bat or (sh and a[8] > 0):                           # a battery's rim, a shield
                 for k in [k for k in self.burn if self.burn[k]['lit'] is None and abs(k - a[3] - s) < 4 and abs(self.burn[k]['u'] - a[1]) < .15]: del self.burn[k]
                 continue
@@ -146,7 +177,7 @@ class Eyes:
             if any(abs(b[1] - (d0 + s)) < 5 + .08 * d0 and abs(b[0] - u) < .75 for b in z.fires): continue
             near = any(-1.5 < d0 + s - r[1] < 6 and abs(r[0] - u) < .35 for r in z.saws)
             if c == 0 and .05 < hw < .24 and L > .7 and not near: new.append((0, u, d0 + s, d1 + s))
-            elif c == 2 and .06 < hw < .22 and n > 20 and L > 1.2: new.append((1, u, d0 + s, d1 + s))
+            elif c == 2 and .09 < hw < .22 and n > 20 and L > 1.2: new.append((1, u, d0 + s, d1 + s))
             elif c == 3 and .02 < hw < .2 and L > .5: new.append((3 if n > 90 + 200 * (d0 < 10) and hw > .09 else 2, u, d0 + s, d1 + s))
         gold = [k for k in new if k[0] == 1]; new = [k for k in new if k[0] != 2 or not any(abs(k[1] - g[1]) < .2 and abs(k[2] - g[2]) < 3 for g in gold)]
         for k in new:
@@ -154,7 +185,7 @@ class Eyes:
             if m is None: self.pk.append(m := dict(s=k[2], u=k[1], n=0, kind=[0, 0, 0, 0], e=k[3], t=t))
             m['n'] += 1; m['kind'][k[0]] += 1; a = max(.12, 1 / m['n']); m['s'] += a * (k[2] - m['s']); m['u'] += a * (k[1] - m['u']); m['e'] += a * (k[3] - m['e']); m['t'] = t
         self.pk = [q for q in self.pk if q['s'] > s - 3 and (t - q['t'] < .35 or q['s'] - s < 8)]
-        z.picks = [(int(np.argmax(q['kind'])), q['u'], q['s'], q['n']) for q in self.pk if q['n'] >= 3]
+        RISE = (.03, .065, 0, .03); z.picks = [(kd := int(np.argmax(q['kind'])), q['u'], q['s'] - RISE[kd] * max(0, q['s'] - s - 5), q['n']) for q in self.pk if q['n'] >= 3]
     def colour(self, d0=-6, d1=72):
         """The map as a picture (far end on top), for looking at it."""
         i0, n = 7 * 1024 * 131, 3 * 1024 * 131; R = np.frombuffer(self.map, np.float32)[i0:i0 + n].reshape(1024, 131, 3)

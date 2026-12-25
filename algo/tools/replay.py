@@ -1,0 +1,70 @@
+"""The real App's pictures, a virtual Santa: the camera never moves, so what the pictures show does not depend on where he runs.
+The eyes read a recording picture by picture; the planner drives a virtual Santa through the App's own delay; what he touches is
+judged afterwards with everything's place as it was seen from close by.  The human's own way is judged the same way, as a check.
+  replay.py [k=v ...]   (needs runs/scan-*.pkl from scan.py)"""
+import sys, os, glob, pickle, math; sys.path[:0] = [os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
+import numpy as np
+from brain import Planner, OMEGA
+from eyes import Scene
+def truth(R):
+    W, F, S, P = [], [], [], []
+    for r in R:
+        for o in r['solid']:
+            D = o[2] - r['s']
+            if 1.5 < D < 5.5:
+                w = next((w for w in W if abs(np.median(w[2]) - o[2]) < 1.3 and min(np.median(w[1]), o[1]) - max(np.median(w[0]), o[0]) > .3 * min(o[1] - o[0], np.median(w[1]) - np.median(w[0]))), None)
+                if w is None: w = [[], [], [], []]; W.append(w)
+                for a, b in zip(w, o): a.append(b)
+        for u, s, l, _ in r['fires']:
+            if s - r['s'] < 25 and l:
+                f = next((f for f in F if abs(f[1] - s) < 3 and abs(f[0] - u) < .3), None)
+                if f is None: F.append([u, s, [], 0]); f = F[-1]
+                f[0], f[1] = u, s; f[2].append(l)
+        for u, s, vu in r['saws']:
+            if 1 < s - r['s'] < 12: S.append((r['t'], u, s, vu))
+        for k, u, s, n in r['picks']:
+            if 1 < s - r['s'] < 6 and not any(abs(q[2] - s) < 1.5 and abs(q[1] - u) < .15 for q in P): P.append((k, u, s))
+    W = [[float(np.median(a)) for a in w] + [len(w[0])] for w in W if len(w[0]) >= 3]; return W, F, S, P
+def touch(T, way):
+    """way: list of (t, s, u). -> [(t, kind, s)]"""
+    W, F, S, P = T; out = {}; got = {}
+    for (t0, s0, a), (t, s, b) in zip(way, way[1:]):
+        lo, hi = min(a, b) - .09, max(a, b) + .09
+        for i, w in enumerate(W):
+            if -.8 < s - w[2] < 2.0 and hi > w[0] + .02 and lo < w[1] - .02: out.setdefault(('wall', i), (round(t, 2), 'solid', [round(x, 2) for x in w], round(b, 2)))
+        for i, (u, sf, L, _) in enumerate(F):
+            d = sf - s
+            if abs(d) > 5.5: continue
+            t1, an = L[-1][:2]; th = an + OMEGA * (t - t1)
+            bad = abs(d) < 1.0 and lo < u + .07 and hi > u - .07
+            for sg in (-1, 1):
+                for q in range(9):
+                    r = .8 + q * .43
+                    if abs(d + sg * r * math.sin(th)) < .7: x = u + sg * r * math.cos(th) / 5.1; bad |= lo - .03 < x < hi + .03
+            if bad: out.setdefault(('fire', i), (round(t, 2), 'fire', [round(u, 2), round(sf, 1)], round(b, 2)))
+        for ts, u, ss, vu in S:
+            if abs(ts - t) < .6 and -.6 < s - ss < 1.4 and lo < u + vu * (t - ts) + .13 and hi > u + vu * (t - ts) - .13: out.setdefault(('saw', round(ss / 4)), (round(t, 2), 'saw', [round(u, 2), round(ss, 1)], round(b, 2)))
+        for i, (k, u, sp) in enumerate(P):
+            if -.6 < s - sp < 1.5 and lo - .12 < u < hi + .12: got[i] = k
+    return list(out.values()), [sum(1 for k in got.values() if k == q) for q in range(4)]
+def drive(R, opt, delay=.13):
+    pl = Planner(**opt); u = R[0]['u']; cm = [(-9, u)]; way = []; path = None
+    for i, r in enumerate(R):
+        t = r['t']; at = lambda x: next((c for a, c in reversed(cm) if a <= x), cm[0][1]); u = at(t - delay); z = Scene(); z.t, z.s, z.v, z.u, z.energy, z.shield, z.q = t, r['s'], r['v'], u, r['e'], False, r['q']; z.solid, z.saws, z.rails, z.picks = r['solid'], r['saws'], r['rails'], r['picks']; z.fires = [(a, b, [c] if c else [], d) for a, b, c, d in r['fires']]; z.rush = r['v'] > 29; z.moving = True
+        t0 = t + delay; path = pl(z, cm[-1][1], t0); tn = R[i + 1]['t'] if i + 1 < len(R) else t + .033; x = t + .012        # thinking takes about 12 ms
+        x0 = x
+        while x < tn + .012: cm.append((x, float(np.interp(x + delay - t0, np.arange(len(path)) * pl.par.dt, path)))); x += 1 / 120
+        cm = cm[-80:]; sn = R[i + 1]['s'] if i + 1 < len(R) else r['s']
+        for q in range(4): x = t + (tn - t) * q / 4; way.append((x, r['s'] + (sn - r['s']) * q / 4, at(x - delay)))
+    return way
+if __name__ == '__main__':
+    opt = {k: float(v) for k, v in (x.split('=') for x in sys.argv[1:])}; os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); tot = [0, 0, 0]
+    for f in sorted(glob.glob('runs/scan-*.pkl')):
+        R = [r for r in pickle.load(open(f, 'rb')) if 15 < r['v'] < 40]
+        if len(R) < 60: continue
+        T = truth(R); h = [(r['t'], r['s'], r['u']) for r in R]; H, hp = touch(T, h); w = drive(R, opt); A, ap = touch(T, w); km = (R[-1]['s'] - R[0]['s']) / 1000; tot[0] += km; tot[1] += len(H); tot[2] += len(A)
+        print(f"{f[10:-4]} {km:.2f} km solids {len(T[0])} fires {len(T[1])} | recorded way: {len(H)} touches, pickups {hp} | planner: {len(A)} touches, pickups {ap}, moved {sum(abs(b[2] - a[2]) for a, b in zip(w, w[1:])) / km:.0f} vs {sum(abs(b[2] - a[2]) for a, b in zip(h, h[1:])) / km:.0f} per km")
+        for x in A: print('     planner', x)
+        if '-v' in sys.argv or 1:
+            for x in H: print('     recorded', x)
+    print('km %.2f recorded %d planner %d' % tuple(tot))

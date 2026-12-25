@@ -135,13 +135,16 @@ int extract(const Map *m, double s, float *out, int maxo, float *parts, int maxp
   // the snow at the road's edge is no obstacle: runs that hug an edge and stay narrow
   for (int r = 0; r < nr; r++) { int e = jl; while (e <= jr && Q[r][e]) e++; if (e - jl < 14) memset(Q[r] + jl, 0, e - jl); e = jr; while (e >= jl && Q[r][e]) e--; if (jr - e < 14) memset(Q[r] + e + 1, 0, jr - e); }
   // front edges, column by column; neighbours with the same front make one piece
-  static short F[NU][12], G[NU][12]; int nf[NU];
+  static short F[NU][12], F0[NU][12], G[NU][12]; int nf[NU];
   for (int j = 0; j < NU; j++) { nf[j] = 0; if (j < jl || j > jr) continue; for (int r = 0; r < nr;) { if (!Q[r][j]) { r++; continue; } int e = r; while (e < nr && (Q[e][j] || (e + 1 < nr && Q[e + 1][j]))) e++;
-        if (e - r >= 2 && nf[j] < 12) { F[j][nf[j]] = r; G[j][nf[j]++] = e; } r = e; } }
+        if (e - r >= 2 && nf[j] < 12) { F0[j][nf[j]] = F[j][nf[j]] = r; G[j][nf[j]++] = e; } r = e; } }
   for (int j = jl; j <= jr; j++) for (int k = 0; k < nf[j]; k++) { if (F[j][k] < 0) continue; int f0 = F[j][k], g = G[j][k], e = j, fmin = f0, last = f0; F[j][k] = -1; int gs = g, n = 1;
       for (int q = j + 1; q <= jr; q++) { int hit = -1; for (int z = 0; z < nf[q]; z++) if (F[q][z] >= 0 && abs(F[q][z] - last) <= 4 && abs(F[q][z] - f0) <= 10) hit = z; if (hit < 0) break; last = F[q][hit]; if (last < fmin) fmin = last; gs += G[q][hit]; n++; F[q][hit] = -1; e = q; }
-      if (n < 5 || no >= maxo) continue; g = gs / n; float a = (float)((w0 + fmin + 2) * RES - s), b = (float)((w0 + g - 2) * RES - s), D = a > 0 ? a : 0, sm = 1.0f + .13f * (D + 26.5f); // how much of the length is only its height seen from above
-      float *o = out + 7 * no++; o[0] = 0; o[1] = U0 + j * DU; o[2] = U0 + e * DU; o[3] = a; o[4] = b - sm > a + .8f ? b - sm : a + .8f;
+      if (n < 5 || no >= maxo) continue; g = gs / n; float a = (float)((w0 + fmin + 2) * RES - s), b = (float)((w0 + g - 2) * RES - s), D = a > 0 ? a : 0, sm = 3.0f + .075f * D; // how much of the length is only its height seen from above
+      float *o = out + 7 * no++; o[0] = 0; o[1] = U0 + j * DU; o[2] = U0 + e * DU; o[3] = a; o[4] = b - sm > a + .8f ? b - sm : a + .8f; if (b - sm > a + 2.2f) o[4] = a + .8f;
+      // where a column is longer than one thing's height explains, a second one stands behind it with its foot hidden
+      { int q0 = -1; float es = 0; int en = 0; for (int q = j; q <= e + 1; q++) { float end = 0; if (q <= e) for (int z = 0; z < nf[q]; z++) if (F0[q][z] >= fmin - 1 && F0[q][z] <= fmin + 12) end = (float)((w0 + G[q][z] - 2) * RES - s); float back = (end - 3.0f) / 1.075f; int far = q <= e && back > a + 1.9f && back < a + 12;
+          if (far) { if (q0 < 0) { q0 = q; es = 0; en = 0; } es += back; en++; } else if (q0 >= 0) { if (en >= 7 && no < maxo) { float *z = out + 7 * no++; z[0] = 2; z[1] = U0 + q0 * DU; z[2] = U0 + (q - 1) * DU; z[3] = es / en; z[4] = z[3] + .8f; z[5] = z[6] = 0; } q0 = -1; } } }
       float cy = 0, og = 0; for (int q = j; q <= e; q++) { float c1 = 0, c2 = 0; for (int r = fmin - 2; r <= fmin + 10; r++) { float z = ex(m, m->C, w0 + r, q), y1 = ex(m, m->O, w0 + r, q), y2 = ex(m, m->G, w0 + r, q), y3 = ex(m, m->P, w0 + r, q); if (z > c1) c1 = z; y1 = y1 > y2 ? y1 : y2; y1 = y1 > y3 ? y1 : y3; if (y1 > c2) c2 = y1; } cy += c1 > .4f; og += c2 > .4f; } o[5] = cy / n; o[6] = og / n; }
   // coloured things
   int np = 0; const float(*M[4])[NU] = {m->C, m->O, m->G, m->P};
