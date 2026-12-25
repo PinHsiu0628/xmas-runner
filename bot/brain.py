@@ -181,6 +181,11 @@ SHIELD_T = float(os.environ.get('XR_SHIELD_T', 3.0))      # seconds it surely la
 # without them. Skates: 14 give 5 s at 1.5x, some 57 m for nothing = 4.6 battery, so 9 each (XR_SKATE_V). Told apart by colour.
 CAN_V = float(os.environ.get('XR_CAN_V', 0))
 SKATE_V = float(os.environ.get('XR_SKATE_V', 10))
+# XR_CAN_DYN=1: that worth goes by how much is left. From realdata/value.py: metres still to come with e left, at the measured drain, batteries and
+# hits a km; worth = 1000 x what a battery adds / what a hit takes. Flat in the middle, steep when nearly empty (a hit ends it there anyway), little when nearly full.
+CAN_DYN = os.environ.get('XR_CAN_DYN', '0') == '1'
+CAN_DYN_E = (0.0, 0.055, 0.11, 0.167, 0.222, 0.333, 0.667, 0.778, 0.833, 0.889, 0.944, 0.978, 1.0)
+CAN_DYN_F = (7.0, 6.5, 3.3, 2.1, 1.55, 1.0, 1.0, 0.9, 0.82, 0.67, 0.4, 0.14, 0.05)
 SHIELD_SURE = os.environ.get('XR_SHIELD_SURE', '0') == '1'  # a shield he can no longer reach (the moves sent decide it) opens no wall
 SHIELD_IN = float(os.environ.get('XR_SHIELD_IN', 0))   # go this much (u) inside its edges: misses by a hair cost the double rows 70-90 m later (12/24)
 SHIELD_V = float(os.environ.get('XR_SHIELD_V', 0))        # u/s counted on for the way to a shield (0: as for the rest)
@@ -2794,7 +2799,7 @@ class Brain:
     def _pickup_gain(self, t, st, Qs, e):
         """What being at each column at each moment is worth. The network's map says where pickups are, the colour says which."""
         full = min(1.0, max(0.1, (1.0 - e) * 10.0))         # nearly full: +5 would be lost
-        can = CAN_V * full
+        can = CAN_V * (float(np.interp(e, CAN_DYN_E, CAN_DYN_F)) if CAN_DYN else full)
         V = Qs * (0.5 * can)                                 # seen by the network only: could be either
         when = t + self.lat + st
         for eta, u, hw, sk, n, still in (e[:5] + [e[8]] for e in getattr(self, 'pickups', [])):

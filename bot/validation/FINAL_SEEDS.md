@@ -74,3 +74,13 @@ The old versions do better with a slower answer: they leave a safe place too ear
 Is the bench's answer slower than the App's, which would hide the old versions' fault? No: measured the same way on both
 (`realdata/lagfit.py`), App 0.135 s (0.120-0.140), bench 0.120 s. So delay does not explain the App's early deaths either.
 Ruled out so far as the single cause: picture interval, delay, road misread, the shield's timing; not shown: Santa's width. Still unexplained: h0508 and h2243 die in 2-10% of bench games and in 1 of 1 App games each.
+
+### Why r2_* (real46) has hudoff 0, and the last acceptance (written 2026-12-25 before any of it was played)
+- r2_* was fixed before the 12 m error of the opening shield was found; it keeps its settings and its rule. For the final version it does not count as the proof of the opening.
+- Not hurt at all, candidate 2 still loses 24 battery a km (lasts about 4,535 m); hits take 9 a km. Both are to be improved. How empty-battery deaths split (r2_ff40): never hurt 9, hurt once 26, more 4; dead by a hit 20; cap 1.
+- **Choosing** (development roads real45, 40 games, --hudoff 12, 40 ms, `x_*`, cap 2,990 m): battery value off / 140 / 300 / 600, fixed or by what is left (XR_CAN_DYN, `realdata/value.py`). Taken: the largest net battery per km,
+  if its hurts per km are not above x1.25 of the version without, and P10 of the metres is not shorter. Nothing better: stay with off.
+- **Final** on roads nobody has played: `real54` (seed0 54000, 60 games, mortal, --open --hudoff 12, real drain): the chosen version and candidate 2, at 40 ms with 125 ms answer and at 50 ms with 135 ms.
+  The chosen one replaces candidate 2 if at 40 ms the paired 95% interval of its metres lies above x1, its P10 is not shorter, dead by 1,057 m is not more often by more than 1 game of 60, and at 50 ms its metres are not below candidate 2's.
+  Pieces 921/974/997 (`q3_*`): not more hits than candidate 2 beyond 2 of 60 games in any.
+- The opening stress tests (`ph_*`, `hd_*`, `lg_*`) used the same rules (battery 90, -36, 1.9 a second, hudoff 12), and change only what their name says (width, answer time, pictures a second, misread road).

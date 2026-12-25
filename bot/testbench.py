@@ -150,6 +150,7 @@ class Bench:
             self.cur.update(dist=d.get('dist', 0), hits=d.get('hits', 0), cans=d.get('cans', 0),
                             energy=d.get('en'), gifts=d.get('gifts', 0))
         elif st in ('over', 'dying') and self.cur is not None:
+            if d.get('acct'): self.cur['acct'] = d['acct']
             self.cur.update(dist=d.get('dist', self.cur['dist']), hits=d.get('hits', self.cur['hits']),
                             reason=d.get('reason', ''), secs=round(time.time() - self.cur['start'], 1))
             self.runs.append(self.cur)
