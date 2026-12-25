@@ -7,5 +7,5 @@ def tell(f, tt, R=None, T=None, way=None, step=4, span=1.1):
     for r in [r for r in R if tt - span < r['t'] < tt + .1][::step]:
         u = next(c for a, b, c in way if a >= r['t']); print('  %+.2f s %+.1f v %.1f q %.2f u %.2f |' % (r['t'] - tt, r['s'] - s0, r['v'], r['q'], u), ' '.join('%.2f..%.2f@%+.1f' % (o[0], o[1], o[2] - s0) for o in r['solid'] if abs(o[2] - s0) < 12), '| saw', [(round(float(a), 2), round(float(b - s0), 1)) for a, b, c in r['saws'] if abs(b - s0) < 12], 'fire', [(round(float(a), 2), round(float(b - s0), 1), round(math.degrees(c[1] + OMEGA * (tt - c[0])) % 180) if c else None) for a, b, c, d in r['fires'] if abs(b - s0) < 12], 'pick', [(k, round(float(a), 2), round(float(b - s0), 1)) for k, a, b, n in r['picks'] if abs(b - s0) < 12])
 if __name__ == '__main__':
-    f = f'runs/scan-{sys.argv[1]}.pkl'; R = [r for r in pickle.load(open(f, 'rb')) if 15 < r['v'] < 40]; T = truth(R); w = drive(R, {})
+    f = f'runs/{sys.argv[1]}.pkl' if sys.argv[1].startswith('held') else f'runs/scan-{sys.argv[1]}.pkl'; R = [r for r in pickle.load(open(f, 'rb')) if 15 < r['v'] < 40]; T = truth(R); w = drive(R, {})
     for x in sys.argv[2:]: tell(f, float(x), R, T, w)

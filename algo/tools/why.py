@@ -2,7 +2,7 @@
 import sys, os; sys.path[:0] = [os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
 from sim import *; from multiprocessing import Pool
 def one(a):
-    seed, g, cap, opt = a; tr = []; w = play(seed, g, cap, opt, trace=tr); out = []
+    seed, g, cap, opt = a; tr = []; w = play(seed, g, cap, opt, trace=tr, file=os.environ.get('ROAD', 'course.json')); out = []
     for h in w.hits:
         th = next((q[0] for q in tr if q[1] >= h[0]), None)
         if th is None: th = tr[-1][0]

@@ -17,16 +17,16 @@ def x_of_u(u, y=FEET): l, r = .5066 - .694 * y, .5110 + .7256 * y; return (l + r
 
 class Scene:
     """What the planner gets. All lengths are metres from the same world origin as s."""
-    __slots__ = ('t', 's', 'v', 'u', 'solid', 'rails', 'saws', 'fires', 'picks', 'energy', 'shield', 'moving', 'q', 'rush')
+    __slots__ = ('t', 's', 'v', 'u', 'solid', 'rails', 'saws', 'fires', 'picks', 'energy', 'shield', 'moving', 'q', 'rush', 'shield_left')
 
 class Eyes:
     def __init__(self, view=(0, 0, 1, 1)):
         self.view = np.array(view, np.float32); self.map = ct.create_string_buffer(C.map_size()); self.reset()
     def reset(self):
-        C.map_clear(self.map); self.old = []; self.s = 0.0; self.v = V0; self.hist = []; self.u = 0.0; self.mass = 0; self.lock = 0; self.saw = {}; self.wall = []; self.run = False; self.burn = {}; self.pk = []; self.energy = None; self.t = None; self.x = .5; self.bad = 0; self.shield_n = 0; self.gift = -9.0
+        C.map_clear(self.map); self.old = []; self.s = 0.0; self.v = V0; self.hist = []; self.u = 0.0; self.mass = 0; self.lock = 0; self.saw = {}; self.wall = []; self.run = False; self.burn = {}; self.pk = []; self.energy = None; self.t = None; self.x = .5; self.bad = 0; self.sh_on = None; self.sh_t = -9.0; self.shield_left = 0.0; self.energy_t = -9.0; self.gift = -9.0
     # -------------------------------------------------------------- how far he has run
-    def odometer(self, im, w, h, t):
-        a = np.empty((260, 131), np.float32); C.strip(p(im, U8), w, h, p(self.view), p(a)); q = ct.c_float(0)
+    def odometer(self, im, w, h, t, bx):
+        a = np.empty((260, 131), np.float32); C.strip(p(im, U8), w, h, p(self.view), p(a), p(bx), len(bx) // 4); q = ct.c_float(0)
         if not self.old: self.old = [(t, 0.0, a)]; return 0.0
         k = 0
         while k < len(self.old) - 1 and t - self.old[k][0] > .13: k += 1
@@ -39,7 +39,7 @@ class Eyes:
         if good: self.lock = min(20, self.lock + 1); self.bad = 0
         else:
             self.bad += 1; s = self.s + self.v * (t - self.t)
-            if self.bad > 8: self.lock = 0
+            if self.bad > 8: self.lock = 0; self.run = False
         s = max(s, self.s)
         self.hist = [(a_, b_) for a_, b_ in self.hist if t - a_ < .45] + ([(t, s)] if good else [])
         if len(self.hist) > 4 and self.hist[-1][0] - self.hist[0][0] > .15:
@@ -49,12 +49,16 @@ class Eyes:
         if self.run: self.v = min(37.0, max(20.0, self.v))        # he runs or he skates, nothing slower
         self.old = (self.old + [(t, s, a)])[-9:]; self.s = s; return q
     # -------------------------------------------------------------- the battery, the shield
-    def hud(self, im, w, h):
+    def hud(self, im, w, h, t):
         v = self.view; y = int((v[1] + .1392 * v[3]) * h); xs = ((v[0] + np.linspace(.262, .770, 128) * v[2]) * w).astype(int)
         r = im[max(0, y - 3):y + 4, np.clip(xs, 0, w - 1)].astype(np.int16); g = ((r[..., 1] > r[..., 0] + 25) & (r[..., 1] > r[..., 2] + 45)).mean(0) > .35; dark = (r.max(2) < 75).mean(0) > .5
-        if g.any() and (g | dark).mean() > .5: e = (np.flatnonzero(g)[-1] + 1) / 128 * 90; self.energy = e if self.energy is None or abs(e - self.energy) < 8 else self.energy + .3 * (e - self.energy)
+        if g.any() and (g | dark).mean() > .5: self.energy_t = t; e = (np.flatnonzero(g)[-1] + 1) / 128 * 90; self.energy = e if self.energy is None or abs(e - self.energy) < 8 else self.energy + .3 * (e - self.energy)
         y0, y1, x0, x1 = (int(q) for q in ((v[1] + .27 * v[3]) * h, (v[1] + .455 * v[3]) * h, (v[0] + .872 * v[2]) * w, (v[0] + .95 * v[2]) * w))
-        b = im[y0:y1:2, x0:x1:2].astype(np.int16); gold = ((b[..., 0] > 150) & (b[..., 1] > 110) & (b[..., 0] - b[..., 2] > 80)).sum(); self.shield_n = self.shield_n + 1 if gold > 14 else 0
+        b = im[y0:y1:2, x0:x1:2].astype(np.int16); gold = ((b[..., 0] > 150) & (b[..., 1] > 110) & (b[..., 0] - b[..., 2] > 80)).sum(); on = gold > 14
+        # the icon stays 3.73 s; flames and gold things behind it only flash for a moment
+        if on: self.sh_on = self.sh_on if self.sh_on is not None else t; self.sh_t = t
+        elif self.sh_on is not None and t - self.sh_t > .12: self.sh_on = None
+        self.shield_left = max(.15, 3.6 - (t - self.sh_on)) if self.sh_on is not None and t - self.sh_on > .62 else 0.0
     def boxes(self, im, w, h, t):
         """Screen places that something covers just now: a gift, an animal on its ribbon."""
         v = self.view; out = []
@@ -70,16 +74,16 @@ class Eyes:
     # --------------------------------------------------------------
     def look(self, im, t):
         h, w = im.shape[:2]; im = np.ascontiguousarray(im); P = p(im, U8); V = p(self.view)
-        q = self.odometer(im, w, h, t); self.hud(im, w, h)
+        bx = self.boxes(im, w, h, t); q = self.odometer(im, w, h, t, np.append(bx, np.array([.30, .12, .70, .365], np.float32)) if t - self.gift < 1.6 else bx); self.hud(im, w, h, t)
         m = ct.c_float(0); x = C.santa_x(P, w, h, V, ct.c_float(self.x if self.mass > 2 else -1), ct.byref(m)); self.mass = m.value
         if self.mass > 2: self.x = x
-        self.u = u_of_x(self.x); bx = self.boxes(im, w, h, t)
+        self.u = u_of_x(self.x)
         C.accum(ct.byref(self.map), P, w, h, V, ct.c_double(self.s), ct.c_float(self.u), p(bx), len(bx) // 4)
         self.t = t; return self.scene(im, w, h, t, q)
     def scene(self, im, w, h, t, q):
         s = self.s; O = np.zeros((160, 7), np.float32); A = np.empty((160, 9), np.float32); np_ = ct.c_int(0)
         n = C.extract(ct.byref(self.map), ct.c_double(s), p(O), 160, p(A), 160, ct.byref(np_)); O, A = O[:n], A[:np_.value]
-        z = Scene(); z.t, z.s, z.v, z.u, z.q = t, s, self.v, self.u, q; z.energy = self.energy; z.shield = self.shield_n >= 2; z.moving = self.lock > 5; z.rush = self.v > 29
+        z = Scene(); z.t, z.s, z.v, z.u, z.q = t, s, self.v, self.u, q; z.energy = self.energy; z.shield = self.shield_left > 0; z.shield_left = self.shield_left; z.moving = self.lock > 5; z.rush = self.v > 29
         full = lambda o: o[0] == 1 or (o[0] == 0 and o[1] < -.85 and o[2] > .85 and o[4] - o[3] < 1.0)          # nothing solid spans the whole road: that is a rail
         z.rails = [(float(o[3] + s), float(o[4] + s)) for o in O if full(o)]; solid = [[float(o[1]), float(o[2]), float(o[3] + s), float(o[0])] for o in O if not full(o) and not (o[5] > .5 and o[2] - o[1] < .5) and not (o[6] > .5 and o[2] - o[1] < .34)]
         self.saws(im, w, h, t, z); self.burners(im, w, h, t, z, A); self.pickups(t, z, A)

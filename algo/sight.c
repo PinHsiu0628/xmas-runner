@@ -25,21 +25,22 @@ static inline int px(const u8 *im, int w, int h, float x, float y, int kx, int k
   c[0] = (float)a / n; c[1] = (float)b / n; c[2] = (float)d / n; return 1;
 }
 // strip for the speed: brightness with the slow part along the road taken out
-void strip(const u8 *im, int w, int h, const float *v, float *out) {
-  static float L[ND][NU];
-  for (int r = 0; r < ND; r++) { float D = 1 + r * RES; for (int j = 0; j < NU; j++) { float x, y, c[3]; proj(D, U0 + j * DU, &x, &y);
+#define NO 999.f                 // covered by something that does not move with the road
+void strip(const u8 *im, int w, int h, const float *v, float *out, const float *box, int nbox) {
+  static float L[ND][NU]; static u8 M[ND][NU];
+  for (int r = 0; r < ND; r++) { float D = 1 + r * RES; for (int j = 0; j < NU; j++) { float x, y, c[3]; proj(D, U0 + j * DU, &x, &y); int k = (x > .885f && x < .965f && y > .485f && y < .815f) || (x > .80f && y > .405f && y < .485f); for (int b = 0; b < nbox; b++) k |= x > box[4 * b] && x < box[4 * b + 2] && y > box[4 * b + 1] && y < box[4 * b + 3]; M[r][j] = k;
       x = (v[0] + x * v[2]) * w; y = (v[1] + y * v[3]) * h; L[r][j] = px(im, w, h, x, y, 2, 2, c) ? (c[0] + c[1] + c[2]) / 3 : 0; } }
   const int k = 8;
   for (int j = 0; j < NU; j++) { float s = 0; int n = 0; for (int r = 0; r < k && r < ND; r++) { s += L[r][j]; n++; }
     for (int r = 0; r < ND; r++) { if (r + k < ND) { s += L[r + k][j]; n++; } if (r - k - 1 >= 0) { s -= L[r - k - 1][j]; n--; }
-      float q = L[r][j] - s / n; out[r * NU + j] = q > 40 ? 40 : q < -40 ? -40 : q; } }
+      float q = L[r][j] - s / n; out[r * NU + j] = M[r][j] ? NO : q > 40 ? 40 : q < -40 ? -40 : q; } }
 }
 // how far (metres) the road moved from strip a (older) to b: best shift in [lo, hi] rows; returns match 0..1 in *q
 float shift(const float *a, const float *b, int lo, int hi, float santa_u, float *q) {
   static float S[400]; if (hi > 250) hi = 250; if (lo < -4) lo = -4; int best = lo; float bs = 1e30f, sum = 0; int cnt = 0;
-  for (int k = lo; k <= hi; k++) { double e = 0, n = 0;
+  for (int k = lo; k <= hi; k++) { float e = 0, n = 0;
     for (int r = 24 > -k ? 24 : -k; r + (k > 0 ? k : 0) < ND - 40; r += 2) { const float *pa = a + (r + k) * NU, *pb = b + r * NU;   // rows nearer than 7 m hold Santa and the gauge
-      for (int j = 6; j < 112; j++) { float d = pa[j] - pb[j]; d = d < 0 ? -d : d; e += d > 14 ? 14 : d; } n += 106; }
+      for (int j = 6; j < 112; j++) { float d = pa[j] - pb[j]; int g = pa[j] < 900 && pb[j] < 900; d = d < 0 ? -d : d; e += g ? d > 14 ? 14 : d : 0; n += g; } }
     if (n < 1500) { S[k - lo] = 1e9f; continue; }
     S[k - lo] = (float)(e / n); sum += S[k - lo]; cnt++; if (S[k - lo] < bs) { bs = S[k - lo]; best = k; } }
   if (!cnt) { *q = 0; return 0; }

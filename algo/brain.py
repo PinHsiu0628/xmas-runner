@@ -5,12 +5,12 @@ from core import lib, p, ct
 P_ = lib('plan'); P_.plan.restype = ct.c_float
 class Par(ct.Structure):
     _fields_ = [(n, ct.c_float) for n in 'dt vmax body soft front back chit csoft cmove cacc umax tpad tgrow ppad cen'.split()] + [('K', ct.c_int)]
-DEF = dict(dt=.0125, vmax=26, body=.10, soft=.16, front=-1.0, back=2.4, chit=60, csoft=8, cmove=.25, cacc=.1, umax=.89, tpad=.08, tgrow=.05, ppad=.02, cen=.5, K=200)
+DEF = dict(dt=.0125, vmax=26, body=.10, soft=.16, front=-1.0, back=2.4, chit=60, csoft=8, cmove=.25, cacc=.1, umax=.89, tpad=.05, tgrow=.05, ppad=.02, cen=.5, K=200)
 WORTH = dict(wk=1.0, ws=4.0, wc=8.0, wm=10.0, full=45.0)            # skate, shield, battery, magnet; above `full` a battery is worth less and less
 OMEGA = -math.pi / 3                                    # every burner turns at exactly 60 degrees a second
 LIT = 38.0                                             # ... from lying across the road, starting this far away
 class Planner:
-    def __init__(self, **kw): self.w = dict(WORTH, **{k: v for k, v in kw.items() if k in WORTH}); self.o = dict(DEF, **{k: v for k, v in kw.items() if k in DEF}); self.par = Par(**self.o); self.prev = None; self.hit = 0
+    def __init__(self, **kw): self.w = dict(WORTH, **{k: v for k, v in kw.items() if k in WORTH}); self.o = dict(DEF, **{k: v for k, v in kw.items() if k in DEF}); self.par = Par(**self.o); self.prev = None; self.hit = 0; self.near = None; self.got = -9.0; self.use = True
     def worth(self, kind, e):
         """What a pickup is worth, in the units of a collision step (one collision = about 36 battery = 100)."""
         e = 60 if e is None else e
@@ -30,6 +30,14 @@ class Planner:
         fi = np.array(fi or np.zeros((0, 4)), f); pk = np.array([[k, u, s - ds, self.worth(k, z.energy)] for k, u, s, n in z.picks if s - ds > -.5] or np.zeros((0, 4)), f); pk = pk[np.argsort(pk[:, 2])]
         K = self.par.K; out = np.zeros(K + 1, f); hit = ct.c_float(0); prev = None
         if self.prev is not None: q = (t0 - self.prev[0]) / self.par.dt; prev = np.interp(np.arange(K + 1) + q, np.arange(K + 1), self.prev[1]).astype(f)
+        # a shield he has just run into protects at once, its icon only shows about a second later
+        if self.near and self.near[1] < z.s + .2:
+            if abs(self.near[0] - z.u) < .12: self.got = z.t
+            self.near = None
+        g = [q for q in z.picks if q[0] == 1 and 0 < q[2] - z.s < 4]
+        if g: q = min(g, key=lambda q: q[2]); self.near = (q[1], q[2])
         sh = getattr(z, 'shield_left', None); sh = (1.0 if z.shield else 0) if sh is None else sh
+        a = z.t - self.got
+        if a < 1.0: sh = max(sh, 3.75 - a)                       # no icon by then: he missed it
         P_.plan(ct.byref(self.par), ct.c_float(u0), ct.c_float(v), ct.c_float(sh - (t0 - z.t)), p(so), len(so), p(sw), len(sw), p(fi), len(fi), p(pk), len(pk), p(prev) if prev is not None else None, p(out), ct.byref(hit))
         self.hit = hit.value; self.prev = (t0, out); return out

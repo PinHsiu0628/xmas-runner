@@ -61,13 +61,13 @@ class World:
         elif k == 'skate':
             self.skates += 1
             if self.skates >= 14: self.skates = 0; self.rush = 5.0
-        elif k == 'shield': self.sh = max(self.sh, 4.8)
+        elif k == 'shield': self.sh = max(self.sh, 3.9)
         else: self.mag = 8.0
 class SimEyes:
     """What the eyes would report: later, noisier far away, blind behind the gift that pops up at a goal."""
     def __init__(self, w, rng, noise=1.0): self.w, self.rng, self.n, self.seen, self.goal, self.gift = w, rng, noise, {}, w.s + 100, -9
     def look(self):
-        w, g, n = self.w, self.rng.gauss, self.n; z = Scene(); z.t, z.s, z.v, z.u = w.t, w.s, w.v * (1 + n * g(0, .012)), w.u + n * g(0, .012); z.energy, z.shield, z.moving, z.q = w.e, w.sh > 0, True, 1; z.rush = w.rush > 0; z.rails = []
+        w, g, n = self.w, self.rng.gauss, self.n; z = Scene(); z.t, z.s, z.v, z.u = w.t, w.s, w.v * (1 + n * g(0, .012)), w.u + n * g(0, .012); z.energy, z.shield, z.moving, z.q = w.e, w.sh > 0, True, 1; z.shield_left = max(0.0, w.sh - .2) if 0 < w.sh < 3.1 else 0.0; z.rush = w.rush > 0; z.rails = []
         z.solid, z.saws, z.fires, z.picks = [], [], [], []
         if w.s > self.goal: self.goal += 350; self.gift = w.t
         for j, o in w.ahead(-3, 62):
@@ -86,7 +86,7 @@ class SimEyes:
             elif k == 'flame': z.fires.append((o[2] + a, o[1] + ds, [(w.t, w.ang(j, o) + g(0, .03) * n, d)] if d < 29 else [], None))
             else: z.picks.append(({'skate': 0, 'shield': 1, 'can': 2, 'magnet': 3}[k], o[2] + a, o[1] + ds, 9))
         return z
-def play(seed, g, cap, opt, noise=1.0, lat=.13, fps=30, trace=None, file='course.json', imm=0):
+def play(seed, g, cap, opt, noise=1.0, lat=.13, fps=30, trace=None, file='course.json', imm=0, late=0.0):
     rng = random.Random(seed * 1000 + g); w = World(road(seed, g, cap + 700, file), rng); ey = SimEyes(w, rng, noise); pl = Planner(**opt); cmds = [(-1, 0.0)]; path = None; tn = 0.0; dt = 1 / 120; belief = lat
     while not w.dead and w.s < cap:
         if imm: w.e = max(w.e, imm)                         # endless battery: every game runs the whole road, so hits per km compare cleanly
@@ -97,7 +97,7 @@ def play(seed, g, cap, opt, noise=1.0, lat=.13, fps=30, trace=None, file='course
             if trace is not None: trace.append((w.t, w.s, z, u0, path[1].copy(), pl.hit))
         if path:                                           # the mouse follows the way continuously; the App shows it after the delay
             u = float(np.interp(w.t + belief - path[0] + .008, np.arange(len(path[1])) * pl.par.dt, path[1])) + path[2]; cmds.append((w.t, u)); cmds = cmds[-60:]
-        L = lat + .012 * math.sin(w.t * 3.1) * noise; w.step(dt, float(np.clip(next((c for t, c in reversed(cmds) if t <= w.t - L), cmds[0][1]), -.95, .95)))
+        L = lat + late + .012 * math.sin(w.t * 3.1) * noise; w.step(dt, float(np.clip(next((c for t, c in reversed(cmds) if t <= w.t - L), cmds[0][1]), -.95, .95)))
     return w
 def job(a):
     w = play(*a); return dict(g=a[1], s=w.s, dead=w.dead, hits=w.hits, cans=w.cans, e=w.e)

@@ -6,6 +6,7 @@ import sys, os, glob, pickle, math; sys.path[:0] = [os.path.dirname(os.path.dirn
 import numpy as np
 from brain import Planner, OMEGA
 from eyes import Scene
+HOLD = 3.9                                             # a shield picked up protects this long
 def truth(R):
     W, F, S, P = [], [], [], []
     for r in R:
@@ -27,7 +28,7 @@ def truth(R):
     W = [[float(np.median(a)) for a in w] + [len(w[0])] for w in W if len(w[0]) >= 3]; return W, F, S, P
 def touch(T, way):
     """way: list of (t, s, u). -> [(t, kind, s)]"""
-    W, F, S, P = T; out = {}; got = {}
+    W, F, S, P = T; out = {}; got = {}; sh = []
     for (t0, s0, a), (t, s, b) in zip(way, way[1:]):
         lo, hi = min(a, b) - .09, max(a, b) + .09
         for i, w in enumerate(W):
@@ -45,12 +46,16 @@ def touch(T, way):
         for ts, u, ss, vu in S:
             if abs(ts - t) < .6 and -.6 < s - ss < 1.4 and lo < u + vu * (t - ts) + .13 and hi > u + vu * (t - ts) - .13: out.setdefault(('saw', round(ss / 4)), (round(t, 2), 'saw', [round(u, 2), round(ss, 1)], round(b, 2)))
         for i, (k, u, sp) in enumerate(P):
-            if -.6 < s - sp < 1.5 and lo - .12 < u < hi + .12: got[i] = k
-    return list(out.values()), [sum(1 for k in got.values() if k == q) for q in range(4)]
+            if -.6 < s - sp < 1.5 and lo - .12 < u < hi + .12:
+                if k == 1 and i not in got: sh.append(t)
+                got[i] = k
+    return [x for x in out.values() if not any(-.05 < x[0] - a < HOLD for a in sh)], [sum(1 for k in got.values() if k == q) for q in range(4)]
 def drive(R, opt, delay=.13):
-    pl = Planner(**opt); u = R[0]['u']; cm = [(-9, u)]; way = []; path = None
+    pl = Planner(**opt); u = R[0]['u']; cm = [(-9, u)]; way = []; path = None; until = -9.0
     for i, r in enumerate(R):
-        t = r['t']; at = lambda x: next((c for a, c in reversed(cm) if a <= x), cm[0][1]); u = at(t - delay); z = Scene(); z.t, z.s, z.v, z.u, z.energy, z.shield, z.q = t, r['s'], r['v'], u, r['e'], False, r['q']; z.solid, z.saws, z.rails, z.picks = r['solid'], r['saws'], r['rails'], r['picks']; z.fires = [(a, b, [c] if c else [], d) for a, b, c, d in r['fires']]; z.rush = r['v'] > 29; z.moving = True
+        t = r['t']; at = lambda x: next((c for a, c in reversed(cm) if a <= x), cm[0][1]); u = at(t - delay); z = Scene(); z.t, z.s, z.v, z.u, z.energy, z.shield, z.q = t, r['s'], r['v'], u, r['e'], False, r['q']; z.shield_left = until - t if until - t < HOLD - .7 else 0.0
+        if any(k == 1 and abs(q - u) < .12 and -.6 < r['s'] - s < 1 for k, q, s, n in r['picks']) and until - t < HOLD - .4: until = t + HOLD
+        z.solid, z.saws, z.rails, z.picks = r['solid'], r['saws'], r['rails'], r['picks']; z.fires = [(a, b, [c] if c else [], d) for a, b, c, d in r['fires']]; z.rush = r['v'] > 29; z.moving = True
         t0 = t + delay; path = pl(z, cm[-1][1], t0); tn = R[i + 1]['t'] if i + 1 < len(R) else t + .033; x = t + .012        # thinking takes about 12 ms
         x0 = x
         while x < tn + .012: cm.append((x, float(np.interp(x + delay - t0, np.arange(len(path)) * pl.par.dt, path)))); x += 1 / 120
@@ -58,8 +63,8 @@ def drive(R, opt, delay=.13):
         for q in range(4): x = t + (tn - t) * q / 4; way.append((x, r['s'] + (sn - r['s']) * q / 4, at(x - delay)))
     return way
 if __name__ == '__main__':
-    opt = {k: float(v) for k, v in (x.split('=') for x in sys.argv[1:])}; os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); tot = [0, 0, 0]
-    for f in sorted(glob.glob('runs/scan-*.pkl')):
+    opt = {k: float(v) for k, v in (x.split('=') for x in sys.argv[1:] if '=' in x)}; os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); tot = [0, 0, 0]
+    for f in sorted(glob.glob('runs/held-*.pkl' if '--held' in sys.argv else 'runs/scan-*.pkl')):
         R = [r for r in pickle.load(open(f, 'rb')) if 15 < r['v'] < 40]
         if len(R) < 60: continue
         T = truth(R); h = [(r['t'], r['s'], r['u']) for r in R]; H, hp = touch(T, h); w = drive(R, opt); A, ap = touch(T, w); km = (R[-1]['s'] - R[0]['s']) / 1000; tot[0] += km; tot[1] += len(H); tot[2] += len(A)

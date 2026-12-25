@@ -36,14 +36,14 @@ float plan(const Par *P, float u0, float v, float shield, const float *solid, in
       if (k == K) for (int j = 0; j < NU; j++) { B[j] = W[j]; M[j] = 0; }
       else { float pd[NU + 96]; for (int j = 0; j < NU + 96; j++) pd[j] = 1e18f; memcpy(pd + 48, W, sizeof(float) * NU); for (int j = 0; j < NU; j++) { B[j] = W[j] + mc[J]; M[j] = 0; }
         for (int d = -J; d <= J; d++) { const float *q = pd + 48 + d; float m = mc[d + J]; for (int j = 0; j < NU; j++) { float c = q[j] + m; int y = c < B[j]; B[j] = y ? c : B[j]; M[j] = y ? d : M[j]; } } }
-      float t = k * P->dt, safe = shield - .25f; if (L > 0) { float e = shk[L - 1] * P->dt + 4.3f; if (k >= shk[L - 1] + .05f / P->dt && e > safe) safe = e; }
+      float t = k * P->dt, safe = shield - .25f; if (L > 0) { float e = shk[L - 1] * P->dt + 3.75f; if (k >= shk[L - 1] + .05f / P->dt && e > safe) safe = e; }
       for (int j = 0; j < NU; j++) { float u = UL + j * DU, c = t < safe ? .02f * H[k][j] : H[k][j]; if (fabsf(u) > P->umax) c += 40 * (fabsf(u) - P->umax) / .04f; if (prev) c += .15f * fabsf(u - prev[k]) * (t < 1);
         V[nx][L][j] = B[j] + c * P->dt * 23 - G[k][j]; mv[k][L][j] = M[j]; up[k][L][j] = 0; } }
     // taking shield L-1 at its moment moves from layer 0 into layer L
     for (int L = 1; L <= nsh; L++) if ((int)shk[L - 1] == k) for (int j = 0; j < NU; j++) if (fabsf(UL + j * DU - shu[L - 1]) < .13f) { float a = V[nx][L][j]; if (a < V[nx][0][j]) { V[nx][0][j] = a; up[k][0][j] = L; } }
     cur = nx; }
   int j = (int)((u0 - UL) / DU + .5f); if (j < 0) j = 0; if (j > NU - 1) j = NU - 1; float total = V[cur][0][j]; int L = 0; *hit = 0;
-  for (int k = 0; k <= K; k++) { path[k] = UL + j * DU; if (L == 0 && up[k][0][j]) L = up[k][0][j]; float safe = shield - .25f; if (L > 0 && k >= shk[L - 1] + .05f / P->dt) { float e = shk[L - 1] * P->dt + 4.3f; if (e > safe) safe = e; } if (k * P->dt >= safe && H[k][j] >= .6f * P->chit) *hit += 1; if (k < K) j += mv[k][L][j]; }
+  for (int k = 0; k <= K; k++) { path[k] = UL + j * DU; if (L == 0 && up[k][0][j]) L = up[k][0][j]; float safe = shield - .25f; if (L > 0 && k >= shk[L - 1] + .05f / P->dt) { float e = shk[L - 1] * P->dt + 3.75f; if (e > safe) safe = e; } if (k * P->dt >= safe && H[k][j] >= .6f * P->chit) *hit += 1; if (k < K) j += mv[k][L][j]; }
   return total;
 }
 void danger(float *out) { memcpy(out, H, sizeof H); }
