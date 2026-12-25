@@ -154,7 +154,12 @@ class Eyes:
                     q = (min(k['b'], o[1]) - max(k['a'], o[0])) / (max(k['b'], o[1]) - min(k['a'], o[0]))
                     if q > bq: best, bq = k, q
             if best is None: self.wall.append(dict(a=o[0], b=o[1], s=o[2], n=1, hit=1, h=[1])); continue
-            k = best; k['hit'] = 1; k['n'] += 1; g = max(.25, 1 / k['n']) if o[2] - s > 2.5 else 0; k['a'] += g * (o[0] - k['a']); k['b'] += g * (o[1] - k['b']); k['s'] += g * (o[2] - k['s'])
+            k = best
+            if k['n'] >= 8 and o[2] - s < 14:                      # close by, the far half of one row can seem to stand 1-3 m further back (its bar is seen, its feet are not): it still ends where it ended
+                for p_ in new:
+                    if .8 < p_[2] - o[2] < 3.2 and o[1] < k['b'] - .1 and p_[0] < o[1] + .15 and abs(p_[1] - k['b']) < .09: o[1] = k['b']
+                    if .8 < p_[2] - o[2] < 3.2 and o[0] > k['a'] + .1 and p_[1] > o[0] - .15 and abs(p_[0] - k['a']) < .09: o[0] = k['a']
+            k['hit'] = 1; k['n'] += 1; g = max(.25, 1 / k['n']) if o[2] - s > 2.5 else 0; k['a'] += g * (o[0] - k['a']); k['b'] += g * (o[1] - k['b']); k['s'] += g * (o[2] - k['s'])
         keep = []
         for k in self.wall:
             if rail(k['s']) and k['s'] - s > 2: continue

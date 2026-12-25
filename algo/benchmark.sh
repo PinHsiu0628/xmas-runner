@@ -12,7 +12,7 @@ echo "== simulator, invented road pieces"
 ROAD=course_synth51.json nice $P sweep.py 30 9302 18000 "normal:$D" "speed+10%:$D,up=1.1"
 echo "== burners only, as close together as the App ever puts them"
 nice $P stress.py 24 9303
-echo "== real App pictures, virtual Santa: Mirroring recordings and our own two games"
+echo "== real App pictures, virtual Santa: Mirroring recordings and our own three games"
 $P tools/replay.py | grep "km "
 echo "== real App pictures, virtual Santa: the 14.7 km phone recording"
 $P tools/replay.py --held | grep "km "

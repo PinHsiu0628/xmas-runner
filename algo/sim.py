@@ -41,7 +41,7 @@ class World:
             if j in self.done: continue
             hit = False
             if k in ('wall', 'spikes', 'fence', 'ice'): hit = self.front < -d < self.back and hi > o[2] and lo < o[3]
-            elif k == 'saw': hit = -.6 < -d < 1.4 and abs(self.saw(j, o) - (lo + hi) / 2) < .17 + (hi - lo) / 2
+            elif k == 'saw': hit = -.6 < -d < 1.4 and abs(self.saw(j, o) - (lo + hi) / 2) < (.35 if self.rush > 0 and (j * 7919) % 100 < 35 else .17) + (hi - lo) / 2
             elif k == 'flame':
                 if abs(d) < 1.0: hit = abs(o[2] - (lo + hi) / 2) < .07 + (hi - lo) / 2
                 if not hit and abs(d) < 6.1:
