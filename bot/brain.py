@@ -120,7 +120,11 @@ GEO_POST = float(os.environ.get('XR_GEO_POST', 0.12))
 # Two rows of obstacles 0.2 s apart (12/25: half of all hits): the network's map has a moment every 0.1 s, so the way between them closes in
 # the blur. 1: the near guard is worked out at the planner's own moments, and where it sees a thing standing in a column, the network's danger
 # there within GEO_FINE_W s of it is taken for the same thing, at the guard's time. What the guard does not see (what moves) stays the network's.
-GEO_FINE = os.environ.get('XR_GEO_FINE', '0') == '1'
+# 2: only worked out at the planner's own moments; the network's danger stays whole (12/25: on the App's pictures mode 1 loses real danger, 88 -> 66%, hzcurve.py).
+GEO_FINE = int(os.environ.get('XR_GEO_FINE', '0'))
+# The map goes on calling a place danger for 0.1-0.15 s after the obstacle has gone by, on the App's pictures as on the bench's (hzcurve.py), so he turns
+# back too late behind a long wall (dw_base: 29 of 34 hits). > 0: danger ends this many s earlier; where it comes closer (rises) nothing is taken away.
+HZ_TRAIL = float(os.environ.get('XR_HZ_TRAIL', 0))
 GEO_FINE_W = float(os.environ.get('XR_GEO_FINE_W', 0.12))
 GEO_FINE_T = float(os.environ.get('XR_GEO_FINE_T', 0.6))     # this far ahead
 GEO_SIG0 = float(os.environ.get('XR_GEO_SIG0', 0.03))
@@ -2991,8 +2995,11 @@ class Brain:
                 seen = np.zeros_like(Hg)
                 for k in range(n):
                     seen[k] = Hg[np.abs(st - st[k]) <= GEO_FINE_W].max(0)
-                own = (seen >= 0.5) & (self.lat + st <= GEO_FINE_T)[:, None]     # the guard knows this one: its time counts
+                own = (seen >= 0.5) & (self.lat + st <= GEO_FINE_T)[:, None] & (GEO_FINE == 1)     # the guard knows this one: its time counts
                 Hs = np.where(own, Hg, np.maximum(Hs, Hg)).astype(np.float32)
+        if HZ_TRAIL > 0:
+            x = np.interp(st + HZ_TRAIL, st, np.arange(n)); x0 = np.floor(x).astype(np.intp); x1 = np.minimum(x0 + 1, n - 1); f = (x - x0).astype(np.float32)[:, None]
+            Hs = np.where((self.lat + st <= 0.6)[:, None], np.minimum(Hs, Hs[x0] * (1 - f) + Hs[x1] * f), Hs).astype(np.float32)      # further on the map is unsure anyway
         Qs = (Qu[r0] * (1 - a) + Qu[r1] * a).astype(np.float32)
         Hs[0] = 0.0                       # step 0: where the moves already sent put him
         Qs[0] = 0.0
