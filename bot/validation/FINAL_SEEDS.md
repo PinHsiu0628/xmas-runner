@@ -35,3 +35,6 @@ Candidate 2 = hist/final2 (brain 0519d154), app_new.env + `XR_STEER_FF=1`. real4
 - The safety filter with it: i2_ffsafe at 33 ms; the published rule (interval below 1, no worse on App recordings) is unchanged. i_safe/i_best at 50 ms are still played as published.
 - XR_SHIELD_IN (f5_in, dev53) is only a later addition: it would need its own acceptance on new seeds.
 - Roads never seen in development (new51, newi52) and the stress settings are reported, not used to choose. Stress runs and the true-map runs now use candidate 2.
+Results after this was written (dev53): XR_SHIELD_IN=0.06 at 33 ms 10 hits against 11, x0.91 (0.44-1.78): no evidence of gain, not taken. Candidate 2 at 25 ms a picture: 15 hits, x1.36 (0.75-2.80) of its 33 ms: no clear loss at faster pictures.
+Opening only (40 courses of real45, to 1,090 m, Mac): h2243 hit by 939 m in 40% of games, with the App's road fault put in 42%; candidate 2 with that fault 0%, with XR_FLOW_FIX + XR_ROAD_FIX 0%. The road fault does not explain the App deaths.
+XR_FLOW_FIX and XR_ROAD_FIX are not part of candidate 2; they need a comparison of their own (v_c3 against v_c2, then whole games).
