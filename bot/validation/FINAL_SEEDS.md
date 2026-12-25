@@ -61,3 +61,16 @@ If the bench were right, the chance that all six App games died early would be a
 
 ### Acceptance, first part: imm47, 33 ms, 60 same roads
 Candidate 1 (`i2_old33`) 51 hits, 0.92/km; candidate 2 (`i2_ff33`) 24 hits, 0.43/km: x0.47 (95% 0.25-0.76). Passes the rule written before (interval below 1, at most 0.70). 50 ms and real46 still to come.
+
+### Stress of the opening (Mac, real45, 40 games, --hudoff 12; hit by 939 m / dead by 1,057 m)
+| | h2243 | h0508 | candidate 2 | candidate 2 + both fixes |
+|---|---|---|---|---|
+| normal | 28 / 2% | 22 / 5% | 0 / 0% | 0 / 0% |
+| Santa 50% wider (`ph_*`) | 68 / 5% | 50 / 10% | 2 / 0% | 0 / 0% |
+| 90 ms answer (`lg_*`) | 65 / 8% | 70 / 10% | 0 / 0% | 0 / 0% |
+| wider + 165 ms answer + 20 pictures/s + road misread (`hd_*`) | 15 / 0% | 8 / 5% | 5 / 0% | 0 / 0% |
+
+The old versions do better with a slower answer: they leave a safe place too early, and the delay hides it.
+Is the bench's answer slower than the App's, which would hide the old versions' fault? No: measured the same way on both
+(`realdata/lagfit.py`), App 0.135 s (0.120-0.140), bench 0.120 s. So delay does not explain the App's early deaths either.
+Ruled out so far as the single cause: picture interval, delay, road misread, the shield's timing; not shown: Santa's width. Still unexplained: h0508 and h2243 die in 2-10% of bench games and in 1 of 1 App games each.
