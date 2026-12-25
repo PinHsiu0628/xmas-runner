@@ -173,6 +173,7 @@ SHIELD_T = float(os.environ.get('XR_SHIELD_T', 3.0))      # seconds it surely la
 CAN_V = float(os.environ.get('XR_CAN_V', 0))
 SKATE_V = float(os.environ.get('XR_SKATE_V', 10))
 SHIELD_SURE = os.environ.get('XR_SHIELD_SURE', '0') == '1'  # a shield he can no longer reach (the moves sent decide it) opens no wall
+SHIELD_IN = float(os.environ.get('XR_SHIELD_IN', 0))   # go this much (u) inside its edges: misses by a hair cost the double rows 70-90 m later (12/24)
 SHIELD_V = float(os.environ.get('XR_SHIELD_V', 0))        # u/s counted on for the way to a shield (0: as for the rest)
 SHIELD_EARLY = float(os.environ.get('XR_SHIELD_EARLY', 0))  # it hovers, so it looks further away than it is: s it comes earlier than it seems
 # planned moments: HZ2_DT1 apart for the first HZ2_T1 s after the commands arrive, then 0.1 s
@@ -2811,6 +2812,9 @@ class Brain:
             if seen < 3 or last - t1 < 0.35 or abs(drift) > 0.4 or abs(u0 + u1) > 1.86:
                 continue
             on = (COL_U >= u0 - 0.02) & (COL_U <= u1 + 0.02) & (cost0[1] < 1e5)
+            if SHIELD_IN > 0:
+                deep = on & (COL_U >= u0 + SHIELD_IN) & (COL_U <= u1 - SHIELD_IN)
+                on = deep if deep.any() else on
             if not on.any():
                 continue
             ks = int(np.searchsorted(st, eta - t - self.lat - SHIELD_EARLY))
