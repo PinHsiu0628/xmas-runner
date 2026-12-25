@@ -2,7 +2,7 @@
   sim.py --games 60 --seed 1 [--cap 12000] [--set body=.11 vmax=6]     -> distances, hits per km"""
 import argparse, json, math, os, random, subprocess, sys, time
 import numpy as np
-from brain import Planner, OMEGA, LIT
+from brain import Planner, OMEGA, LIT, FULL
 from eyes import Scene, V0, VR
 from lag import Lag, Probe
 LAGS = {'jumps': lambda t, g: .085 + (0, .03, -.02, .045, .01, -.015)[int(t / 25 + g) % 6], 'swing': lambda t, g: .09 + .02 * math.sin(t * .6 + g), 'jitter': lambda t, g: .09 + .012 * math.sin(t * 37) + .01 * math.sin(t * 3.1)}      # delays that change on the way
@@ -49,7 +49,7 @@ class World:
             if k == 'saw' and d < 49: self.saw(j, o)
             if j in self.done: continue
             hit = False
-            if k in ('wall', 'spikes', 'fence', 'ice'): hit = self.front < -d < self.back + (.3 if self.rush > 0 else 0) and hi > o[2] and lo < o[3]
+            if k in ('wall', 'spikes', 'fence', 'ice'): hit = self.front + (.2 if self.rush > 0 else 0) < -d < self.back + (.7 if self.rush > 0 else 0) and hi > o[2] and lo < o[3]
             elif k == 'saw': hit = -.6 < -d < 1.4 and abs(self.saw(j, o) - (lo + hi) / 2) < (.35 if self.rush > 0 and (j * 7919) % 100 < 35 else .17) + (hi - lo) / 2
             elif k == 'flame':
                 if abs(d) < 1.0: hit = abs(o[2] - (lo + hi) / 2) < .07 + (hi - lo) / 2
@@ -60,7 +60,7 @@ class World:
                             r = .8 + q * .43
                             if abs(d + sg * r * math.sin(th)) < .9: x = o[2] + sg * r * math.cos(th) / 5.1; hit |= lo - .04 - .012 * r < x < hi + .04 + .012 * r
             elif -1.5 < d < 1.2:
-                r = {'can': .12, 'skate': .15, 'shield': .15, 'magnet': .15}[k]
+                r = .27              # with his body .36: measured on some 700 of them in the App
                 if (hi + r > o[2] and lo - r < o[2] and d < .6): self.take(j, k)
                 continue
             elif k == 'can' and (self.mag > 0) and d < 13: self.take(j, k); continue
@@ -74,14 +74,14 @@ class World:
         if k == 'can': self.e = min(90, self.e + 5); self.cans += 1
         elif k == 'skate':
             self.skates += 1
-            if self.skates == 14: self.full = .3
+            if self.skates == FULL: self.full = .3
         elif k == 'shield': self.sh = max(self.sh, 3.9)
         else: self.mag = 8.0
 class SimEyes:
     """What the eyes would report: later, noisier far away, blind behind the gift that pops up at a goal."""
     def __init__(self, w, rng, noise=1.0): self.w, self.rng, self.n, self.seen, self.goal, self.gift = w, rng, noise, {}, w.s + 100, -9
     def look(self):
-        w, g, n = self.w, self.rng.gauss, self.n; z = Scene(); z.t, z.s, z.v, z.u = w.t, w.s, w.v * (1 + n * g(0, .012)), w.u + n * g(0, .012); z.energy, z.shield, z.moving, z.q = w.e, w.sh > 0, True, 1; z.shield_left = max(0.0, w.sh - .2) if 0 < w.sh < 3.1 else 0.0; z.rush = w.rush > 0; z.skates = min(14, w.skates); z.fast_in = w.full; z.fast_left = max(0.0, w.rush + g(0, .03)) if w.rush > 0 else None; z.rails = []; z.base, z.fastv = w.V, w.VR
+        w, g, n = self.w, self.rng.gauss, self.n; z = Scene(); z.t, z.s, z.v, z.u = w.t, w.s, w.v * (1 + n * g(0, .012)), w.u + n * g(0, .012); z.energy, z.shield, z.moving, z.q = w.e, w.sh > 0, True, 1; z.shield_left = max(0.0, w.sh - .2) if 0 < w.sh < 3.1 else 0.0; z.rush = w.rush > 0; z.skates = min(FULL, w.skates); z.fast_in = w.full; z.fast_left = max(0.0, w.rush + g(0, .03)) if w.rush > 0 else None; z.rails = []; z.base, z.fastv = w.V, w.VR
         z.solid, z.saws, z.fires, z.picks = [], [], [], []
         if w.s > self.goal: self.goal += 350; self.gift = w.t
         for j, o in w.ahead(-3, 62):
@@ -111,7 +111,7 @@ def desert(R, rng, at):
     """Both long recordings of the App have hardly a battery left on the road beyond 14,000 m."""
     return [o for o in R if o[0] != 'can' or o[1] < at - 250 or (o[1] < at + 250 and rng.random() < .4)]
 def play(seed, g, cap, opt, noise=1.0, lat=.085, fps=30, trace=None, file='course.json', imm=0, late=0.0, adapt=1, probe=1, lags=None, dry=0, up=1.0, start=0):
-    rng = random.Random(seed * 1000 + g); R = burners(seed, g, cap) if file == 'burners' else road(seed, g, cap + 700, file); w = World(desert(R, rng, dry) if dry else R, rng, up=up); w.s = start or w.s; w.skates = 7 if file == 'burners' else 0; ey = SimEyes(w, rng, noise); pl = Planner(**opt); cmds = [(-1, 0.0)]; path = None; tn = 0.0; dt = 1 / 120; belief = lat; est = Lag(lat); pro = Probe() if probe else None
+    rng = random.Random(seed * 1000 + g); R = burners(seed, g, cap) if file == 'burners' else road(seed, g, cap + 700, file); w = World(desert(R, rng, dry) if dry else R, rng, up=up); w.s = start or w.s; w.skates = 4 if file == 'burners' else 0; ey = SimEyes(w, rng, noise); pl = Planner(**opt); cmds = [(-1, 0.0)]; path = None; tn = 0.0; dt = 1 / 120; belief = lat; est = Lag(lat); pro = Probe() if probe else None
     while not w.dead and w.s < cap:
         if imm: w.e = max(w.e, imm)                         # endless battery: every game runs the whole road, so hits per km compare cleanly
         if w.t >= tn:

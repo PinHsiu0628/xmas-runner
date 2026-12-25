@@ -30,9 +30,10 @@ def touch(T, way):
     """way: list of (t, s, u). -> [(t, kind, s)]"""
     W, F, S, P = T; out = {}; got = {}; sh = []
     for (t0, s0, a), (t, s, b) in zip(way, way[1:]):
+        fast = s - s0 > 29 * (t - t0)                       # skating, obstacles reach further back (measured in our own games)
         lo, hi = min(a, b) - .09, max(a, b) + .09
         for i, w in enumerate(W):
-            if -.8 < s - w[2] < 2.0 and hi > w[0] + .02 and lo < w[1] - .02: out.setdefault(('wall', i), (round(t, 2), 'solid', [round(x, 2) for x in w], round(b, 2)))
+            if (-.5 if fast else -.8) < s - w[2] < (2.9 if fast else 2.0) and hi > w[0] + .02 and lo < w[1] - .02: out.setdefault(('wall', i), (round(t, 2), 'solid', [round(x, 2) for x in w], round(b, 2)))
         for i, (u, sf, L, _) in enumerate(F):
             d = sf - s
             if abs(d) > 6.1: continue
@@ -46,7 +47,7 @@ def touch(T, way):
         for ts, u, ss, vu in S:
             if abs(ts - t) < .6 and -.6 < s - ss < 1.4 and lo < u + vu * (t - ts) + .13 and hi > u + vu * (t - ts) - .13: out.setdefault(('saw', round(ss / 4)), (round(t, 2), 'saw', [round(u, 2), round(ss, 1)], round(b, 2)))
         for i, (k, u, sp) in enumerate(P):
-            if -.6 < s - sp < 1.5 and lo - .12 < u < hi + .12:
+            if -.6 < s - sp < 1.5 and lo - .27 < u < hi + .27:
                 if k == 1 and i not in got: sh.append(t)
                 got[i] = k
     return [x for x in out.values() if not any(-.05 < x[0] - a < HOLD for a in sh)], [sum(1 for k in got.values() if k == q) for q in range(4)]
@@ -54,7 +55,7 @@ def drive(R, opt, delay=.085):
     pl = Planner(**opt); u = R[0]['u']; cm = [(-9, u)]; way = []; path = None; until = -9.0
     for i, r in enumerate(R):
         t = r['t']; at = lambda x: next((c for a, c in reversed(cm) if a <= x), cm[0][1]); u = at(t - delay); z = Scene(); z.t, z.s, z.v, z.u, z.energy, z.shield, z.q = t, r['s'], r['v'], u, r['e'], False, r['q']; z.shield_left = until - t if until - t < HOLD - .7 else 0.0
-        if any(k == 1 and abs(q - u) < .12 and -.6 < r['s'] - s < 1 for k, q, s, n in r['picks']) and until - t < HOLD - .4: until = t + HOLD
+        if any(k == 1 and abs(q - u) < .33 and -.6 < r['s'] - s < 1 for k, q, s, n in r['picks']) and until - t < HOLD - .4: until = t + HOLD
         z.solid, z.saws, z.rails, z.picks = r['solid'], r['saws'], r['rails'], r['picks']; z.fires = [(a, b, [c] if c else [], d) for a, b, c, d in r['fires']]; z.rush = r['v'] > 29; z.moving = True; z.skates, z.fast_in, z.fast_left = r.get('skates', 0), r.get('fast_in'), r.get('fast_left')
         t0 = t + delay; path = pl(z, cm[-1][1], t0); tn = R[i + 1]['t'] if i + 1 < len(R) else t + .033; x = t + .012        # thinking takes about 12 ms
         x0 = x

@@ -4,10 +4,11 @@ import numpy as np
 from core import lib, p, ct
 P_ = lib('plan'); P_.plan.restype = ct.c_float
 class Par(ct.Structure):
-    _fields_ = [(n, ct.c_float) for n in 'dt vmax body soft front back chit csoft cmove cacc umax tpad tgrow ppad cen rsaw rback'.split()] + [('K', ct.c_int)]
-DEF = dict(dt=.0125, vmax=26, body=.10, soft=.16, front=-1.0, back=2.4, chit=120, csoft=8, cmove=.25, cacc=.1, umax=.89, tpad=.05, tgrow=.05, ppad=.02, cen=.5, rsaw=.35, rback=.2, K=200)
-WORTH = dict(wk=.5, wl=-20.0, wf=4.0, wn=0.0, ws=4.0, wc=8.0, wm=10.0, full=65.0, calm=60.0, least=.06, few=1.5, low=60.0, dk=1.0)            # skate, shield, battery, magnet; above `full` a battery is worth less and less
+    _fields_ = [(n, ct.c_float) for n in 'dt vmax body soft front back chit csoft cmove cacc umax tpad tgrow ppad cen rsaw rback rfront'.split()] + [('K', ct.c_int)]
+DEF = dict(dt=.0125, vmax=26, body=.10, soft=.16, front=-1.0, back=2.4, chit=120, csoft=8, cmove=.25, cacc=.1, umax=.89, tpad=.05, tgrow=.05, ppad=.02, cen=.5, rsaw=.35, rback=.9, rfront=.4, K=200)
+WORTH = dict(wk=.5, wl=-20.0, wf=10.0, wn=0.0, ws=4.0, wc=8.0, wm=10.0, full=65.0, calm=60.0, least=.06, few=1.5, low=60.0, dk=3.0)            # skate, shield, battery, magnet; above `full` a battery is worth less and less
 OMEGA = -math.pi / 3                                    # every burner turns at exactly 60 degrees a second
+FULL = 9                                               # skates that fill the bar
 LIT = 38.0                                             # ... from lying across the road, starting this far away
 class Planner:
     def __init__(self, **kw): self.w = dict(WORTH, **{k: v for k, v in kw.items() if k in WORTH}); self.o = dict(DEF, **{k: v for k, v in kw.items() if k in DEF}); self.par = Par(**self.o); self.prev = None; self.hit = 0; self.near = None; self.got = -9.0; self.use = True; self.fire_s = -999.0; self.cans = []; self.s0 = None; self.dry = False
@@ -16,8 +17,8 @@ class Planner:
         e = 60 if e is None else e
         w = self.w; need = 1.0 if e < w['full'] else max(w['least'], 1 - (e - w['full']) / (90 - w['full']))
         if e < 25: need = 2.5
-        if kind == 0:                                             # the 14th skate makes him fast for 5 s: good for the battery, bad among burners
-            last = nth >= 13 - self.n
+        if kind == 0:                                             # the ninth skate makes him fast for 5 s: good for the battery, bad among burners
+            last = nth >= FULL - 1 - self.n
             if self.fire: return w['wl'] if last else w['wn']
             return (w['wf'] if self.dry else w['wl']) if last else w['dk'] if self.dry else w['wk']      # where batteries are plenty a rush saves nothing, and 7 of the last 9 hits in the App came while skating
         return {1: w['ws'], 2: w['wc'] * need, 3: w['wm'] * need}[kind]
@@ -28,7 +29,7 @@ class Planner:
             if k == 2 and s - z.s < 25 and not any(abs(q - s) < 2 for q in self.cans[-8:]) and not any(abs(f[1] - s) < 4 and abs(f[0] - u) < .2 for f in z.fires): self.cans.append(s)
         self.cans = [q for q in self.cans if q > z.s - 300]; self.dry = z.s - self.s0 > 300 and len(self.cans) <= self.w['few'] or (z.energy is not None and z.energy < self.w['low'])
     def way(self, z, t0):
-        """Metres run at each step: he is fast for exactly 5 s, and that begins .3 s after the 14th skate."""
+        """Metres run at each step: he is fast for exactly 5 s, and that begins .3 s after the ninth skate."""
         t = np.arange(self.par.K + 1) * self.par.dt + (t0 - z.t); v = max(8.0, z.v); a, b = getattr(z, 'fast_in', None), getattr(z, 'fast_left', None)
         if b is not None: V = np.where(t < b, v, getattr(z, 'base', 23.0))
         elif a is not None: V = np.where(t < a, v, getattr(z, 'fastv', 34.5))
@@ -49,7 +50,7 @@ class Planner:
         if self.prev is not None: q = (t0 - self.prev[0]) / self.par.dt; prev = np.interp(np.arange(K + 1) + q, np.arange(K + 1), self.prev[1]).astype(f)
         # a shield he has just run into protects at once, its icon shows about .2 s later
         if self.near and self.near[1] < z.s + .2:
-            if abs(self.near[0] - z.u) < .12: self.got = z.t
+            if abs(self.near[0] - z.u) < .30: self.got = z.t
             self.near = None
         g = [q for q in z.picks if q[0] == 1 and 0 < q[2] - z.s < 4]
         if g: q = min(g, key=lambda q: q[2]); self.near = (q[1], q[2])

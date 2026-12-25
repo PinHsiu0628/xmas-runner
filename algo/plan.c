@@ -7,7 +7,7 @@
 #define UL (-.94f)
 #define KM 264
 #define NL 4                        // layers: no new shield, or the 1st / 2nd / 3rd shield ahead taken
-typedef struct { float dt, vmax, body, soft, front, back, chit, csoft, cmove, cacc, umax, tpad, tgrow, ppad, cen, rsaw, rback; int K; } Par;
+typedef struct { float dt, vmax, body, soft, front, back, chit, csoft, cmove, cacc, umax, tpad, tgrow, ppad, cen, rsaw, rback, rfront; int K; } Par;
 static float H[KM][NU];             // danger of being at u at step k (cost)
 static float G[KM][NU];             // worth picked up there
 static inline float cl(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
@@ -20,15 +20,15 @@ float plan(const Par *P, float u0, const float *S, float shield, const float *so
   int K = P->K > KM - 1 ? KM - 1 : P->K; memset(H, 0, sizeof H); memset(G, 0, sizeof G);
   float shk[NL - 1], shu[NL - 1]; int nsh = 0;
   for (int k = 0; k <= K; k++) { float t = k * P->dt, s = S[k], v = (S[k < K ? k + 1 : k] - S[k < K ? k : k - 1]) / P->dt, pad = P->ppad * (t < .5f ? t / .5f : 1), tp = v * (P->tpad + P->tgrow * t);
-    for (int i = 0; i < ns; i++) { const float *o = solid + 4 * i; float a = o[2] + P->front, b = o[2] + P->back + (o[3] - o[2] - .8f) + (v > 29 ? P->rback : 0);      /* skating, come back a little later; much later runs him into the second of two walls */
+    for (int i = 0; i < ns; i++) { const float *o = solid + 4 * i; float a = o[2] + P->front + (v > 29 ? P->rfront : 0), b = o[2] + P->back + (o[3] - o[2] - .8f) + (v > 29 ? P->rback : 0);      /* skating, an obstacle has caught him up to 2.9 m after its front, one time in four; before its front .5 m was always enough */
       if (s > a && s < b) add(k, o[0], o[1], 1, P, pad); else if (s > a - tp && s < b + tp) add(k, o[0], o[1], .5f * (s < a ? 1 - (a - s) / tp : 1 - (s - b) / tp) * (.4f + .6f), P, pad); }
     for (int i = 0; i < nw; i++) { const float *o = saw + 3 * i; float a = o[1] + P->front, b = o[1] + 1.7f; if (s > a - tp && s < b + tp) { float u = o[0] + o[2] * t; float e = u > .95f ? 1.9f - u : u < -.95f ? -1.9f - u : u; float w = s < a ? .5f * (1 - (a - s) / tp) : s > b ? .5f * (1 - (s - b) / tp) : 1; if (v > 29) add(k, e - .35f, e + .35f, P->rsaw * w, P, pad);      /* skating, a blade has caught him from .43 away about every third time; running, never beyond .22 */ add(k, e - .18f - .05f * t, e + .18f + .05f * t, w, P, pad); } }
     for (int i = 0; i < nf; i++) { const float *o = fire + 4 * i; float d = o[1] - s; if (d > 6.4f || d < -6.4f) continue; float th = o[2] + o[3] * t; if (fabsf(d) < 1.6f) add(k, o[0] - .07f, o[0] + .07f, 1, P, pad);
       float c = cosf(th), z = sinf(th); for (int sg = -1; sg <= 1; sg += 2) for (int q = 0; q <= 11; q++) { float R = .5f + q * .42f, fd = d + sg * R * z; if (fd > -1.1f && fd < 1.1f) { float x = o[0] + sg * R * c / 5.1f; float hw = .055f + .012f * R; add(k, x - hw, x + hw, 1, P, pad); } } }
   }
   for (int i = 0; i < np; i++) { const float *o = pick + 4 * i; int k = 0; while (k <= K && S[k] < o[2] + .6f) k++; if (k > K) continue; if (o[0] == 1) { if (nsh < NL - 1) { shk[nsh] = k; shu[nsh++] = o[1]; } }
-    if (o[3] < 0) { for (int q = 0; q <= K; q++) if (S[q] > o[2] - 1.0f && S[q] < o[2] + 1.8f) for (int j = 0; j < NU; j++) if (fabsf(UL + j * DU - o[1]) < .27f) G[q][j] += .3f * o[3]; continue; }        // to be left lying: keep clear all the way past it
-    for (int j = 0; j < NU; j++) { float d = fabsf(UL + j * DU - o[1]); G[k][j] += o[3] * (o[3] < 0 ? d < .26f : d < .10f ? 1 : d < .18f ? 1 - (d - .10f) / .08f : 0); } }
+    if (o[3] < 0) { for (int q = 0; q <= K; q++) if (S[q] > o[2] - 1.0f && S[q] < o[2] + 1.8f) for (int j = 0; j < NU; j++) { float d = fabsf(UL + j * DU - o[1]); if (d < .43f) G[q][j] += .3f * o[3] * (d < .37f ? 1 : (.43f - d) / .06f); } continue; }        // to be left lying: keep clear all the way past it
+    for (int j = 0; j < NU; j++) { float d = fabsf(UL + j * DU - o[1]); G[k][j] += o[3] * (d < .26f ? 1 : d < .36f ? 1 - (d - .26f) / .10f : 0); } }
   // layer L > 0: shield L-1 was taken and holds from its moment on
   static float V[2][NL][NU]; static signed char mv[KM][NL][NU]; static unsigned char up[KM][NL][NU]; int J = (int)(P->vmax * P->dt / DU + .5f); if (J > 47) J = 47; if (J < 1) J = 1;
   float mc[100]; for (int d = -J; d <= J; d++) { float x = d * DU / P->dt; mc[d + J] = (P->cmove * fabsf(x) + P->cacc * x * x) * P->dt; }
@@ -42,7 +42,7 @@ float plan(const Par *P, float u0, const float *S, float shield, const float *so
       for (int j = 0; j < NU; j++) { float u = UL + j * DU, c = t < safe ? .06f * H[k][j] : H[k][j]; if (fabsf(u) > P->umax) c += 40 * (fabsf(u) - P->umax) / .04f; if (prev) c += .15f * fabsf(u - prev[k]) * (t < 1);
         V[nx][L][j] = B[j] + c * P->dt * 23 - G[k][j]; mv[k][L][j] = M[j]; up[k][L][j] = 0; } }
     // taking shield L-1 at its moment moves from layer 0 into layer L
-    for (int L = 1; L <= nsh; L++) if ((int)shk[L - 1] == k) for (int j = 0; j < NU; j++) if (fabsf(UL + j * DU - shu[L - 1]) < .13f) { float a = V[nx][L][j]; if (a < V[nx][0][j]) { V[nx][0][j] = a; up[k][0][j] = L; } }
+    for (int L = 1; L <= nsh; L++) if ((int)shk[L - 1] == k) for (int j = 0; j < NU; j++) if (fabsf(UL + j * DU - shu[L - 1]) < .27f) { float a = V[nx][L][j]; if (a < V[nx][0][j]) { V[nx][0][j] = a; up[k][0][j] = L; } }
     cur = nx; }
   int j = (int)((u0 - UL) / DU + .5f); if (j < 0) j = 0; if (j > NU - 1) j = NU - 1; float total = V[cur][0][j]; int L = 0; *hit = 0;
   for (int k = 0; k <= K; k++) { path[k] = UL + j * DU; if (L == 0 && up[k][0][j]) L = up[k][0][j]; float safe = shield - .25f; if (L > 0 && k >= shk[L - 1] + .05f / P->dt) { float e = shk[L - 1] * P->dt + 3.75f; if (e > safe) safe = e; } if (k * P->dt >= safe && H[k][j] >= .6f * P->chit) *hit += 1; if (k < K) j += mv[k][L][j]; }

@@ -79,7 +79,7 @@ class Eyes:
         elif self.sh_on is not None and t - self.sh_t > .12: self.sh_on = None; self.sh_n = 0
         self.shield_left = max(.15, 3.6 - (t - self.sh_on)) if self.sh_on is not None and self.sh_n >= 3 else 0.0
     def gauge(self, im, w, h, t):
-        """The bar on the right: how many skates of the 14.  Full, he is fast .30 s later, for exactly 5.0 s."""
+        """The bar on the right: how many skates of the 9 it takes (each fills 1.6 of its 14 marks).  Full, he is fast .30 s later, for exactly 5.0 s."""
         v = self.view; ys = ((v[1] + np.linspace(.750, .500, 140) * v[3]) * h).astype(int); x = int((v[0] + .907 * v[2]) * w); c = im[ys][:, x - 3:x + 4].astype(np.int16).mean(1); f = (c[:, 2] > 150) & (c[:, 2] > c[:, 0] + 35) & (c[:, 1] > 110)
         k = np.flatnonzero(f[2:] & f[1:-1] & f[:-2]); self.gg = (self.gg + [(k[-1] + 3) / 10 if len(k) and f[:20].mean() > .5 else 0.0])[-3:]; n = sorted(self.gg)[len(self.gg) // 2]; fast = self.run and self.v > 1.26 * self.base; self.speeds(t)
         if fast and not self.fast: self.fast_t = t - .06; self.full_t = None                                  # the speed is measured with a little delay
@@ -87,7 +87,7 @@ class Eyes:
         self.fast = fast
         if self.gg[-1] > 13.3 and not fast and self.run: self.full_t = self.full_t or t
         if self.full_t and t - self.full_t > .8: self.full_t = None
-        self.skates = 0 if fast and t - self.fast_t < .5 else int(round(n))
+        self.skates = 0 if fast and t - self.fast_t < .5 else int(round((n + .3) / 1.6)) if n > .8 else 0
     def speeds(self, t):
         """How fast he runs and how fast he skates: 23 and 34.5 m/s without the speed upgrade, measured in case he has it."""
         if not self.run or self.lock < 15 or self.still_t: return
