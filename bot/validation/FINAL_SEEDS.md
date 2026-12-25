@@ -21,3 +21,7 @@ All courses are written down beforehand (`realdata/manifests/*/index.json` holds
 - Rule for the safety filter, unchanged: on only if the paired 95% interval of hits/km to the candidate lies below 1 (on imm47) and it is no worse on the App recordings.
 - Reproducing the App: the versions that played there should end by 1,057 m about as often as they did (6 of 6; 95% interval of a true share: 54-100%). Reported as it comes out; nothing on the road is tuned to make it so.
 - Development from here on uses real45 / dev44 only.
+
+## New steering (XR_STEER_FF), 12/24 evening: development only
+Same 80 courses (dev53). 33 ms a picture: 74 -> 11 hits, x0.15 (0.07-0.24). 50 ms: 25 -> 13, x0.52 (0.28-0.80). Table: ff_dev.txt.
+The old candidate was three times worse at 33 ms than at 50 ms: every earlier bench number was taken at 50 ms, the App's pictures came every 36-50 ms.
