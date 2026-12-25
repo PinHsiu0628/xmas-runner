@@ -20,9 +20,14 @@ import zlib
 import numpy as np
 
 import macio
-from brain import Brain
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+if os.environ.get('XR_BRAIN_DIR'):         # a frozen, accepted version of the AI (hist/...), like testbench.py
+    sys.path.insert(0, os.path.join(HERE, os.environ['XR_BRAIN_DIR']))
+import brain as brain_mod
+from brain import Brain
+import flightrec
+
 MEM = os.path.join(HERE, 'memory.json')
 
 
@@ -150,9 +155,17 @@ def main():
     ap.add_argument('--watch', action='store_true',
                     help='只錄影：你自己玩，AI 完全不碰滑鼠、不接手、不改經驗檔；每張畫面都錄下來給之後分析和訓練')
     ap.add_argument('--no-record', action='store_true', help='不錄影（預設會把整個過程錄在 bot/recordings/）')
+    ap.add_argument('--crf', type=int, default=16, help='錄影品質：0 = 跟 AI 看到的完全一樣（檔案最大）')
     ap.add_argument('--memory', default=None,
                     help='經驗存在哪個檔（預設 bot/memory.json）。不同的遊戲各用一個檔，學到的東西和校正才不會混在一起')
+    ap.add_argument('--expect', default=None, help='驗收版的指紋檔：程式、模型或設定有任何不同就不開始')
     args = ap.parse_args()
+    if args.expect:
+        bad = flightrec.expect(os.path.join(HERE, args.expect), brain_mod.__file__)
+        if bad:
+            print('跟驗收過的版本不一樣，不開始：\n  ' + '\n  '.join(bad))
+            return 1
+        print(f'程式、模型、設定都跟驗收版一致（{args.expect}）')
     global MEM
     if args.memory:
         MEM = args.memory if os.path.isabs(args.memory) else os.path.join(HERE, args.memory)
@@ -218,11 +231,13 @@ def main():
     if not args.no_record:
         from recorder import Recorder
         folder = os.path.join(REC_DIR, time.strftime('%Y%m%d-%H%M%S'))
-        REC = Recorder(folder, log=say, info={
+        REC = Recorder(folder, log=say, fps=60, crf=args.crf, info={
+            'version': flightrec.versions(brain_mod.__file__, mem, vars(args), seg, haz),
             'window': {'owner': win['owner'], 'title': win['title'], 'w': win['w'], 'h': win['h']},
             'seg': seg is not None, 'hazard': haz is not None, 'retina': bool(args.retina)})
         say(f'整個過程會錄下來，存在 {folder}')
 
+    fl = flightrec.Flight(brain_mod)
     macio.activate(win['pid'])
     time.sleep(0.6)
     if args.watch:
@@ -239,6 +254,11 @@ def main():
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGHUP, _stop)
+    seed = int(time.time()) & 0x7fffffff
+    np.random.seed(seed)           # the road finder draws numbers: with the seed kept, the recording repeats the run (recheck.py)
+    if REC is not None:
+        REC.info['np_seed'] = seed
+        REC._write_info()
     t_start = time.perf_counter()
     period = 1.0 / max(5.0, args.fps)
     user_since = None              # when the person last moved the mouse
@@ -246,7 +266,6 @@ def main():
     n = 0
     t_save = t_start
     t_st, n_st = t_start, 0        # for the status line in play.log
-    t_urec = 0.0                   # last picture recorded while you held the mouse
     try:
         while True:
             t = time.perf_counter()
@@ -298,11 +317,13 @@ def main():
                     if rgb is not None:
                         # the AI keeps looking (it does not press while you have the mouse), so it
                         # can take over the moment you leave it alone
-                        brain.step(rgb, t)
-                        if REC is not None and t - t_urec >= 0.1:
-                            # what you do yourself (e.g. pressing "play again") goes into the video too
-                            t_urec = t
-                            REC.frame(rgb, t, {'state': 'user'})
+                        _, info = brain.step(rgb, t)
+                        if REC is not None:
+                            # what you do yourself (pressing "play", the dash) goes into the video too, every
+                            # picture of it: the first metres decide how the run goes
+                            snap = brain.snapshot(info)
+                            snap.update(fl.extra(brain, info, t, (px, py)), state='user')
+                            REC.frame(rgb, t, snap)
                     dt = time.perf_counter() - t
                     if dt < period:
                         time.sleep(period - dt)
@@ -325,11 +346,9 @@ def main():
                     break
                 time.sleep(0.02)
                 continue
+            t_pic = time.perf_counter()
             acts, info = brain.step(rgb, t)
-            if REC is not None:
-                snap = brain.snapshot(info)
-                snap['acts'] = acts
-                REC.frame(rgb, t, snap)
+            t_dec = time.perf_counter()
             n_st += 1
             if t - t_st >= 5.0:
                 # for looking back later: what state it was in and how the picture looked
@@ -354,6 +373,13 @@ def main():
                     mouse.move(x, y)
                 elif a['type'] == 'up':
                     mouse.release()
+            t_sent = time.perf_counter()
+            if REC is not None:                 # after the moves are sent: recording never delays them
+                snap = brain.snapshot(info)
+                snap['acts'] = acts
+                snap.update(fl.extra(brain, info, t, (px, py)))
+                REC.frame(rgb, t, snap)
+                fl.done(t_pic - t, t_dec - t, t_sent - t, time.perf_counter() - t)
             if t - t_save > 30:
                 t_save = t
                 save_memory(brain)

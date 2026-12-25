@@ -49,13 +49,14 @@ def find_ffmpeg():
 
 
 class Recorder:
-    def __init__(self, folder, info=None, log=print):
+    def __init__(self, folder, info=None, log=print, fps=FPS, crf=24):
+        self.fps, self.crf = fps, crf
         self.folder = folder
         self.say = log
         self.ffmpeg = find_ffmpeg()
         os.makedirs(folder, exist_ok=True)
         self.jl = gzip.open(os.path.join(folder, 'ai.jsonl.gz'), 'wt', encoding='utf-8', compresslevel=5)
-        self.info = dict(info or {}, started=time.strftime('%Y-%m-%d %H:%M:%S'), fps=FPS)
+        self.info = dict(info or {}, started=time.strftime('%Y-%m-%d %H:%M:%S'), fps=fps)
         self.q = queue.Queue(maxsize=120)
         self.dropped = 0
         self.frames = 0
@@ -144,7 +145,7 @@ class Recorder:
                 self._close_video()
 
     def _frame(self, rgb, t, snap):
-        rec = {'i': self.frames, 't': round(t, 4)}
+        rec = {'i': self.frames, 't': round(t, 7)}
         self.frames += 1
         if self.video_ok and t - self.t_disk > 30:
             self.t_disk = t
@@ -160,11 +161,13 @@ class Recorder:
             # repeat a picture for as long as it was on screen, so the video plays at the real
             # speed; a long gap (the person held the mouse) is cut short
             if self.last_t is not None and t - self.last_t > GAP:
-                self.vt0 = t - self.vframes / FPS
-            n = min(int(round((t - self.vt0) * FPS)) + 1 - self.vframes, int(GAP * FPS))
+                self.vt0 = t - self.vframes / self.fps
+            n = min(int(round((t - self.vt0) * self.fps)) + 1 - self.vframes, int(GAP * self.fps))
+            if self.fps >= 60:
+                n = max(1, n)            # no picture is ever left out (the video may run a picture ahead and then waits)
             rec['vf'] = self.vfile
             if n <= 0:
-                # more than 30 pictures a second: this one is not in the video, the one before is
+                # more pictures a second than the video has: this one is not in the video, the one before is
                 rec['v'] = max(0, self.vframes - 1)
             else:
                 rec['v'] = self.vframes
@@ -175,7 +178,7 @@ class Recorder:
         self.last_t = t
         rec.update(snap)
         self.jl.write(json.dumps(rec, ensure_ascii=False, separators=(',', ':')) + '\n')
-        if t - self.t_flush > 5:
+        if t - self.t_flush > 1:
             # readable up to here even if the program is killed
             self.t_flush = t
             self.jl.flush()
@@ -185,8 +188,9 @@ class Recorder:
         self.vfile += 1
         name = 'video.mp4' if self.vfile == 1 else f'video_{self.vfile}.mp4'
         cmd = [self.ffmpeg, '-hide_banner', '-loglevel', 'error', '-y',
-               '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{w}x{h}', '-framerate', str(FPS), '-i', '-',
-               '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-pix_fmt', 'yuv420p', '-g', str(2 * FPS),
+               '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{w}x{h}', '-framerate', str(self.fps), '-i', '-',
+               *(['-c:v', 'libx264rgb', '-preset', 'ultrafast', '-qp', '0'] if self.crf == 0 else      # exactly the pictures the AI got
+                 ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', str(self.crf), '-pix_fmt', 'yuv420p']), '-g', str(self.fps),
                # written in pieces, so the file can be played even if the program is killed
                '-movflags', '+frag_keyframe+empty_moov+default_base_moof',
                os.path.join(self.folder, name)]

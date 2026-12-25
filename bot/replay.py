@@ -178,6 +178,8 @@ def main():
         print('需要 ffmpeg（brew install ffmpeg）')
         return 1
     info, ents, logs = load(folder)
+    global FPS
+    FPS = info.get('fps', FPS)             # recordings from 12/25 on hold 60 pictures a second
     if not ents:
         print('這個錄影裡沒有畫面')
         return 1
