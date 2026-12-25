@@ -10,7 +10,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 def road(seed, g, length=13000, file='course.json'):
     d = f"{HERE}/runs/roads/{file.replace('.json', '')}-{seed}/{g}.json"
     if not os.path.exists(d): subprocess.run(['node', HERE + '/roads.js', str(seed), str(g), str(g + 1), str(length), file], check=True)
-    return json.load(open(d))
+    return pairs(json.load(open(d)), random.Random(seed * 31 + g))
+def pairs(R, rng):
+    """A wall that leaves one edge free and a second one across that edge: 56 of them in the recordings, always 4.5 to 4.84 m apart; the course file has them at 3 to 5.5 m."""
+    W = [o for o in R if o[0] == 'wall']
+    for i, o in enumerate(W):
+        l, r = o[2] < -.9, o[3] > .9
+        if o[3] - o[2] < 1.2 or l == r: continue
+        q = next((q for q in W[i + 1:i + 5] if 1.5 < q[1] - o[1] < 6.6 and q[3] - q[2] < 1.2 and (q[3] > .9 if l else q[2] < -.9)), None)
+        if q: d = o[1] + rng.uniform(4.5, 4.84) - q[1]; [x.__setitem__(1, x[1] + d) for x in W[i + 1:i + 6] if abs(x[1] - d - q[1]) < 5 and x is not q and abs(x[1] - q[1]) < .6]; q[1] += d
+    return sorted(R, key=lambda o: o[1])
 class World:
     """Santa's feet at s (App metres)."""
     def __init__(self, R, rng, body=.09, front=-.7, back=2.2, up=1.0):
@@ -40,7 +49,7 @@ class World:
             if k == 'saw' and d < 49: self.saw(j, o)
             if j in self.done: continue
             hit = False
-            if k in ('wall', 'spikes', 'fence', 'ice'): hit = self.front < -d < self.back and hi > o[2] and lo < o[3]
+            if k in ('wall', 'spikes', 'fence', 'ice'): hit = self.front < -d < self.back + (.3 if self.rush > 0 else 0) and hi > o[2] and lo < o[3]
             elif k == 'saw': hit = -.6 < -d < 1.4 and abs(self.saw(j, o) - (lo + hi) / 2) < (.35 if self.rush > 0 and (j * 7919) % 100 < 35 else .17) + (hi - lo) / 2
             elif k == 'flame':
                 if abs(d) < 1.0: hit = abs(o[2] - (lo + hi) / 2) < .07 + (hi - lo) / 2
@@ -58,7 +67,7 @@ class World:
             else: continue
             if hit:
                 self.done.add(j)
-                if self.sh <= 0: self.e -= 36; self.hits.append((round(self.s), k, round(self.u, 2), o[1:], round(self.e)))
+                if self.sh <= 0: self.e -= 36; self.hits.append((round(self.s), k, round(self.u, 2), o[1:], round(self.e), self.rush > 0))
         if self.e <= 0 and not self.dead: self.dead = 'hit' if self.hits and self.s - self.hits[-1][0] < 5 else 'empty'
     def take(self, j, k):
         self.done.add(j); self.gone.add(j)

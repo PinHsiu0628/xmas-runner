@@ -14,13 +14,15 @@ FEET = .735                                             # height of his feet in 
 
 ICON = np.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'shield.npy')).astype(np.float32); ICON -= ICON.mean(); ICON /= np.sqrt((ICON ** 2).sum())      # the shield's icon, 16 x 16
 ICON_Y = np.array([.2805 + .0612 * k + d + np.linspace(0, .036, 16) for k in range(3) for d in (-.003, -.0015, 0, .0015, .003)]); ICON_X = np.array([d + np.linspace(.862, .958, 16) for d in (-.004, 0, .004)])
-SHIELD = np.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pickup.npy')).astype(np.float32); SHIELD -= SHIELD.mean(); SHIELD /= np.sqrt((SHIELD ** 2).sum())      # a shield standing on the road, 16 x 16
+SHIELD = np.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pickup.npy')).astype(np.float32); GOLD = SHIELD[..., 0] - SHIELD[..., 2] > 60; _g = SHIELD[GOLD] - SHIELD[GOLD].mean(); _g /= np.sqrt((_g ** 2).sum())      # a shield standing on the road, 16 x 16; only its own pixels count, behind it may be road or a white wall
 _dy, _sc, _dx = (q.ravel()[:, None] for q in np.meshgrid((-.02, -.01, 0, .01, .02), (.9, 1.08), (-.045, -.035, -.025, -.015, -.0075, 0, .0075, .015, .025, .035, .045), indexing='ij'))
 def like_shield(im, view, u, D):
-    """How much the thing at u, D metres ahead looks like a shield (1 = the same).  Real ones stay above .75; flames, which are as golden, below .68."""
+    """Is the golden thing at u, D metres ahead a shield (1) or not (.5)?  Shields are yellow (green/red .77-.88) with sharp edges, flames orange (below .77) and soft."""
     h, w = im.shape[:2]; k = 42.5 / (D + 26.5); y = 20.7 / (D + 26.5) - .045; x = x_of_u(u, y); kk = k * _sc
     ys = ((view[1] + (y + (np.linspace(-.054, -.004, 16) + _dy) * kk) * view[3]) * h).astype(int); xs = ((view[0] + (x + (np.linspace(-.045, .045, 16) + _dx) * kk) * view[2]) * w).astype(int)
-    q = im[np.clip(ys, 0, h - 1)[:, :, None], np.clip(xs, 0, w - 1)[:, None, :]].astype(np.float32); q -= q.mean((1, 2, 3), keepdims=True); return float(((q * SHIELD).sum((1, 2, 3)) / np.sqrt((q * q).sum((1, 2, 3)) + 1)).max())
+    q = im[np.clip(ys, 0, h - 1)[:, :, None], np.clip(xs, 0, w - 1)[:, None, :]].astype(np.float32); f = q[:, GOLD]; f = f - f.mean((1, 2), keepdims=True); r = (f * _g).sum((1, 2)) / np.sqrt((f * f).sum((1, 2)) + 1); b = int(r.argmax()); q = q[b]
+    m = (q[..., 0] - q[..., 2] > 60) & (q[..., 0] > 120); edge = np.abs(np.diff(q.mean(-1), axis=1))[:, 1:-1].mean()
+    return 1.0 if r[b] > .69 and m.sum() > 8 and np.median(q[..., 1][m] / (q[..., 0][m] + 1)) > .765 and edge > 12.5 and m[~GOLD].mean() < .5 else .5
 def u_of_x(x, y=FEET): l, r = .5066 - .694 * y, .5110 + .7256 * y; return (x - (l + r) / 2) / ((r - l) / 2)
 def x_of_u(u, y=FEET): l, r = .5066 - .694 * y, .5110 + .7256 * y; return (l + r) / 2 + u * (r - l) / 2
 
@@ -131,7 +133,7 @@ class Eyes:
             for k in z.picks:
                 if o[1] - o[0] < .42 and abs((o[0] + o[1]) / 2 - k[1]) < .15 and k[2] - 2.5 < o[2] < k[2] + 3: return True
             return False
-        z.solid = self.walls(t, [o for o in solid if not mine(o)], z); return z
+        z.solid = self.walls(t, [o for o in solid if not mine(o)] + self.behind, z); return z
     # -------------------------------------------------------------- walls, spikes, fences: remembered while he comes closer
     def walls(self, t, new, z):
         s = self.s; new = sorted(([a, b, c + .028 * max(0, c - s - 5), d] for a, b, c, d in new), key=lambda o: o[2]); hid = [o for o in new if o[3] == 2]; new = [o for o in new if o[3] == 0]; one = []
@@ -169,14 +171,18 @@ class Eyes:
         self.wall = keep; return [[k['a'], k['b'], k['s'], k['s'] + .8] for k in keep if k['n'] >= 3 and (len(k['h']) < 6 or sum(k['h']) >= .45 * len(k['h']) or k['s'] - s < 3.5)]
     # -------------------------------------------------------------- saws: a blade slides along its rail
     def saws(self, im, w, h, t, z):
+        self.behind = []; hide = lambda c: next((k for k in self.wall if k['n'] >= 8 and k['b'] - k['a'] > .8 and 1.5 < c - k['s'] < 5.5 + .05 * max(0, c - self.s)), None)
         for a, b in z.rails:
+            k = hide(a)
+            if k:                                                  # right behind a wide wall its height and the next row make a white line right across: no rail, but whatever shows beside it is a second wall
+                self.behind += [[p, q, a, 0] for p, q in ((k['b'], 1.04), (-1.04, k['a'])) if q - p > .25]; continue
             m = (a + b) / 2; k = next((k for k in self.saw if abs(k - m) < 1.8), None)
             if k is None: k = m; self.saw[k] = dict(s=a, pts=[], n=0, t=t)
             r = self.saw[k]; r['s'] += .2 * (a - r['s']); r['n'] += 1; r['t'] = t
         z.saws = []
         for k in list(self.saw):
             r = self.saw[k]; D = r['s'] - self.s
-            if D < -4 or (t - r['t'] > .35 and 9 < D < 50): del self.saw[k]; continue
+            if D < -4 or (t - r['t'] > .35 and 9 < D < 50) or (D > 4 and hide(r['s'])): del self.saw[k]; continue
             if 3 < D < 62:
                 b = ct.c_float(0); C.base_at(ct.byref(self.map), ct.c_float(D), ct.byref(b)); q = ct.c_float(0); u = C.blade(p(im, U8), w, h, p(self.view), ct.c_float(D), b, ct.byref(q)); r['pts'] = (r['pts'] + [(t, u, q.value * (1 if D < 30 else .5))])[-40:]
             P = [x for x in r['pts'] if x[2] > .22 and t - x[0] < .9]
