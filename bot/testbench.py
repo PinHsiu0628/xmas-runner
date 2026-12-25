@@ -145,6 +145,8 @@ class Bench:
             self.cur['built'], self.cur['course'] = d.get('built'), d.get('course')
             self.cur['missed'] = d.get('missed')
             self.cur['game'] = d.get('game')
+            on, dv = self.brain.state == 'play', self.cur.setdefault('drove', [])      # App metres (with &open=1) at which he took over, let go, took over...
+            if on != bool(len(dv) % 2): dv.append(round(float(d.get('dist') or 0) * 23 / 26))
             self.cur.update(dist=d.get('dist', 0), hits=d.get('hits', 0), cans=d.get('cans', 0),
                             energy=d.get('en'), gifts=d.get('gifts', 0))
         elif st in ('over', 'dying') and self.cur is not None:
