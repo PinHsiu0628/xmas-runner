@@ -130,3 +130,4 @@ Ruled out so far as the single cause: picture interval, delay, road misread, the
 - real55 beside (`f5_c6_40`): 2,710 / 4,745 / 10,078 m, 0.28 hurts a km. No other version was played there.
 - `i2_ff50`: 0.45 hits a km. What it was to be compared with (`i_best`) had never been played; candidate 1 at 50 ms is played now as `i2_old50`. It cannot change the choice of candidate 6.
 - The start on a busy Mac (another project's programs, load 50-98): 6-21 pictures a second, candidate 2 as well. `busy.py` now stops the start when less than 50% of the processor is free; the 50% is a guess, tried only on a busy Mac.
+- `i2_old50` (candidate 1, 50 ms, imm47, same 60 roads): 30 hits, 0.54 a km; candidate 2 (`i2_ff50`) 25, 0.45: x0.83 (0.27-1.76). The rule asked for "not above x1": met, so candidate 2 has now met all of its rule. The interval is wide: at 50 ms on these roads it is not shown to be better. The choice of candidate 6 is untouched.
