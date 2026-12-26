@@ -5,7 +5,7 @@ import sys, os, types, time, threading, queue, random; sys.path[:0] = [os.path.d
 import numpy as np
 from vid import frames, size, path
 import play, eyes
-from replay import truth, touch
+from replay import truth, touch, running
 name, T0, secs = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]); PH = name.startswith('phone'); W, H = (402, 874) if PH else size(path(name)); Q = queue.Queue(maxsize=60); rng = random.Random(1); delay = float(os.environ.get('LAG', .08)); gain = float(os.environ.get('GAIN', 1.765))
 def reader():
     for q in frames(name, T0, secs, *((30, (402, 874)) if PH else ())): Q.put(q)
@@ -59,5 +59,5 @@ play.main(mac, sys.argv[4:] + ['--out', os.path.join(play.HERE, 'runs', 'fake')]
 W2 = []
 for (a, s0, u0), (b, s1, u1) in zip(way, way[1:]):
     for q in range(4): x = a + (b - a) * q / 4; W2.append((x, s0 + (s1 - s0) * q / 4, u0 + (u1 - u0) * q / 4))
-A, got = touch(truth([r for r in R if 18 < r['v'] < 40]), W2); km = (way[-1][1] - way[0][1]) / 1000 if way else 0
+A, got = touch(truth([r for r in R if 18 < r['v'] < 50]), W2, running([r['v'] for r in R])); km = (way[-1][1] - way[0][1]) / 1000 if way else 0
 print(N, 'km %.2f touches %d pickups %s' % (km, len(A), got)); [print('  %.2f' % (x[0] - st['t0'] + T0), x[1:]) for x in A]

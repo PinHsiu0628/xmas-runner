@@ -79,15 +79,15 @@ class Eyes:
         elif self.sh_on is not None and t - self.sh_t > .12: self.sh_on = None; self.sh_n = 0
         self.shield_left = max(.15, 3.6 - (t - self.sh_on)) if self.sh_on is not None and self.sh_n >= 3 else 0.0
     def gauge(self, im, w, h, t):
-        """The bar on the right: how many skates of the 9 it takes (each fills 1.6 of its 14 marks).  Full, he is fast .30 s later, for exactly 5.0 s."""
+        """The bar on the right: how many skates of the 9 it takes (each fills 1.6 of its 14 marks).  Full, he is fast .07 s later, for exactly 5.0 s."""
         v = self.view; ys = ((v[1] + np.linspace(.750, .500, 140) * v[3]) * h).astype(int); x = int((v[0] + .907 * v[2]) * w); c = im[ys][:, x - 3:x + 4].astype(np.int16).mean(1); f = (c[:, 2] > 150) & (c[:, 2] > c[:, 0] + 35) & (c[:, 1] > 110)
         k = np.flatnonzero(f[2:] & f[1:-1] & f[:-2]); self.gg = (self.gg + [(k[-1] + 3) / 10 if len(k) and f[:20].mean() > .5 else 0.0])[-3:]; n = sorted(self.gg)[len(self.gg) // 2]; fast = self.run and self.v > 1.26 * self.base; self.speeds(t)
-        if fast and not self.fast: self.fast_t = t - .06; self.full_t = None                                  # the speed is measured with a little delay
+        if fast and not self.fast: self.fast_t = t - .21; self.full_t = None                                  # the measured speed lags: against the road itself every one of some 100 rushes began this much earlier
         if not fast: self.fast_t = None
         self.fast = fast
         if self.gg[-1] > 13.3 and not fast and self.run: self.full_t = self.full_t or t
         if self.full_t and t - self.full_t > .8: self.full_t = None
-        self.skates = 0 if fast and t - self.fast_t < .5 else int(round((n + .3) / 1.6)) if n > .8 else 0
+        self.skates = 0 if fast and t - self.fast_t < .65 else int(round((n + .3) / 1.6)) if n > .8 else 0
     def speeds(self, t):
         """How fast he runs and how fast he skates: 23 and 34.5 m/s without the speed upgrade, measured in case he has it."""
         if not self.run or self.lock < 15 or self.still_t: return
@@ -120,7 +120,7 @@ class Eyes:
     def scene(self, im, w, h, t, q):
         s = self.s; O = np.zeros((160, 7), np.float32); A = np.empty((160, 9), np.float32); np_ = ct.c_int(0)
         n = C.extract(ct.byref(self.map), ct.c_double(s), p(O), 160, p(A), 160, ct.byref(np_)); O, A = O[:n], A[:np_.value]
-        z = Scene(); z.t, z.s, z.v, z.u, z.q = t, s, self.v, self.u, q; z.energy = self.energy; z.shield = self.shield_left > 0; z.shield_left = self.shield_left; z.moving = self.lock > 5; z.rush = self.v > 1.26 * self.base; z.base = self.base; z.fastv = self.fastv; z.skates = self.skates; z.fast_in = max(0.0, .30 - (t - self.full_t)) if self.full_t else None; z.fast_left = max(0.0, 5.0 - (t - self.fast_t)) if self.fast_t else None
+        z = Scene(); z.t, z.s, z.v, z.u, z.q = t, s, self.v, self.u, q; z.energy = self.energy; z.shield = self.shield_left > 0; z.shield_left = self.shield_left; z.moving = self.lock > 5; z.rush = self.v > 1.26 * self.base; z.base = self.base; z.fastv = self.fastv; z.skates = self.skates; z.fast_in = max(0.0, .07 - (t - self.full_t)) if self.full_t else None; z.fast_left = max(0.0, 5.0 - (t - self.fast_t)) if self.fast_t else None
         full = lambda o: o[0] == 1 or (o[0] == 0 and o[1] < -.85 and o[2] > .85 and o[4] - o[3] < 1.0)          # nothing solid spans the whole road: that is a rail
         z.rails = [(float(o[3] + s), float(o[4] + s)) for o in O if full(o)]; solid = [[float(o[1]), float(o[2]), float(o[3] + s), float(o[0])] for o in O if not full(o) and not (o[5] > .5 and o[2] - o[1] < .5) and not (o[6] > .5 and o[2] - o[1] < .34)]
         self.saws(im, w, h, t, z); self.burners(im, w, h, t, z, A); self.pickups(im, t, z, A)

@@ -23,7 +23,7 @@ def pairs(R, rng):
 class World:
     """Santa's feet at s (App metres)."""
     def __init__(self, R, rng, body=.09, front=-.7, back=2.2, up=1.0):
-        self.V, self.VR = V0 * up, VR * up; self.R = sorted(R, key=lambda o: o[1]); self.rng = rng; self.s = 800.0; self.cap = 90.0; self.u = 0.0; self.v = self.V; self.e = 88.0; self.sh = 90 / 23; self.mag = self.rush = 0.0; self.skates = 0; self.full = None; self.t = 0.0; self.i = 0
+        self.V, self.VR = V0 * up, VR * up; self.R = sorted(R, key=lambda o: o[1]); self.rng = rng; self.s = 800.0; self.cap = 90.0; self.tail = 0.0; self.u = 0.0; self.v = self.V; self.e = 88.0; self.sh = 90 / 23; self.mag = self.rush = 0.0; self.skates = 0; self.full = None; self.t = 0.0; self.i = 0
         self.body, self.front, self.back = body, front, back; self.done = set(); self.gone = set(); self.hits = []; self.lit = {}; self.dead = None; self.cans = 0; self.missed = 0; self.saw0 = {}
     def ahead(self, a, b):
         while self.i < len(self.R) and self.R[self.i][1] < self.s - 12: self.i += 1
@@ -42,6 +42,7 @@ class World:
         if self.full is not None:
             self.full -= dt
             if self.full <= 0: self.full = None; self.skates = 0; self.rush = 5.0; self.nrush = getattr(self, 'nrush', 0) + 1
+        self.tail = .3 if self.rush > 0 else self.tail - dt
         for k in ('sh', 'mag', 'rush'): setattr(self, k, max(0.0, getattr(self, k) - dt))
         for j, o in self.ahead(-7, 50):
             d = o[1] - self.s; k = o[0]
@@ -49,7 +50,7 @@ class World:
             if k == 'saw' and d < 49: self.saw(j, o)
             if j in self.done: continue
             hit = False
-            if k in ('wall', 'spikes', 'fence', 'ice'): hit = self.front + (.2 if self.rush > 0 else 0) < -d < self.back + (.7 if self.rush > 0 else 0) and hi > o[2] and lo < o[3]
+            if k in ('wall', 'spikes', 'fence', 'ice'): hit = self.front + (.2 if self.tail > 0 else 0) < -d < (self.back if self.tail <= 0 else 2.9 if (j * 7919) % 100 < 25 else 1.2) and hi > o[2] and lo < o[3]      # skating: 1.2 to 2.9 m behind its front it caught him one time in four
             elif k == 'saw': hit = -.6 < -d < 1.4 and abs(self.saw(j, o) - (lo + hi) / 2) < (.35 if self.rush > 0 and (j * 7919) % 100 < 35 else .17) + (hi - lo) / 2
             elif k == 'flame':
                 if abs(d) < 1.0: hit = abs(o[2] - (lo + hi) / 2) < .07 + (hi - lo) / 2
@@ -67,14 +68,14 @@ class World:
             else: continue
             if hit:
                 self.done.add(j)
-                if self.sh <= 0: self.e -= 36; self.hits.append((round(self.s), k, round(self.u, 2), o[1:], round(self.e), self.rush > 0))
+                if self.sh <= 0: self.e -= .4 * self.cap; self.hits.append((round(self.s), k, round(self.u, 2), o[1:], round(self.e), self.rush > 0))
         if self.e <= 0 and not self.dead: self.dead = 'hit' if self.hits and self.s - self.hits[-1][0] < 5 else 'empty'
     def take(self, j, k):
         self.done.add(j); self.gone.add(j)
         if k == 'can': self.e = min(self.cap, self.e + 5); self.cans += 1
         elif k == 'skate':
             self.skates += 1
-            if self.skates == FULL: self.full = .3
+            if self.skates == FULL: self.full = .07
         elif k == 'shield': self.sh = max(self.sh, 3.9)
         else: self.mag = 8.0
 class SimEyes:
@@ -88,7 +89,7 @@ class SimEyes:
             d = o[1] - w.s; k = o[0]; uc = (o[2] + o[3]) / 2 if k in ('wall', 'spikes', 'fence', 'ice') else o[2]
             if j in w.gone: continue
             if abs(uc) < .2 and d > 55: continue
-            if self.gift > w.t - 1.2 and 14 < d and abs(uc) < .5 and j not in self.seen: continue
+            if d > (24 if w.t - self.gift < .85 else 35 if w.t - self.gift < 1.3 else 99) and abs(uc) < .5 and j not in self.seen: continue      # the gift covers the far road only
             q = self.seen.get(j)
             if q is None:
                 if self.rng.random() < .25: q = self.seen[j] = [w.t, g(0, .35) * n, g(0, .02) * n, g(0, .02) * n]
