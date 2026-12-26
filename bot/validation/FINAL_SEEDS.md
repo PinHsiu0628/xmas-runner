@@ -126,3 +126,7 @@ Ruled out so far as the single cause: picture interval, delay, road misread, the
   The bad tenth is hardly better (P10 x1.04). 7 games reached the road's end, so candidate 6's P90 and mean are cut short.
   Pairs of rows 26 hits of 475 against 32 of 392, elsewhere 15 against 27. The core case (5 units later, 1.5 to move) is 14 of 65 against 12 of 49: 22% against 24%, **not solved**.
   Still open: 50 ms (`f_c6_50`, `f_c2_50`). The start file stays with candidate 2 until then.
+- **Final, 50 ms / 135 ms: met.** `f_c6_50` against `f_c2_50` (60 roads): metres x1.38 paired (1.19-1.61), P10/50/90 2,288 / 5,877 / 9,777 against 1,589 / 3,941 / 7,894, hurts x0.53 (0.37-0.74), dead by 1,057 m 0 against 1. **Candidate 6 replaces candidate 2** in `app_final.env` (candidate 2 kept in `app_final_c2.env`). Every game: `final_c6.json`.
+- real55 beside (`f5_c6_40`): 2,710 / 4,745 / 10,078 m, 0.28 hurts a km. No other version was played there.
+- `i2_ff50`: 0.45 hits a km. What it was to be compared with (`i_best`) had never been played; candidate 1 at 50 ms is played now as `i2_old50`. It cannot change the choice of candidate 6.
+- The start on a busy Mac (another project's programs, load 50-98): 6-21 pictures a second, candidate 2 as well. `busy.py` now stops the start when less than 50% of the processor is free; the 50% is a guess, tried only on a busy Mac.
