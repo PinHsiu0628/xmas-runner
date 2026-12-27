@@ -157,6 +157,11 @@ class Eyes:
             m = next((q for q in one if abs(q[2] - o[2]) < 2.6 and -.14 < min(q[1], o[1]) - max(q[0], o[0]) < .12), None)
             if m: m[0], m[1] = min(m[0], o[0]), max(m[1], o[1])
             elif not any(abs(q[2] - o[2]) < 1.5 and min(q[1], o[1]) - max(q[0], o[0]) > 0 for q in one): one.append(o)
+        k = 0                                                     # a hidden piece can join two seen ones (he runs in front of the middle of a wall): again one row
+        while k < len(one):
+            o = one[k]; m = next((q for q in one[:k] if abs(q[2] - o[2]) < 1.3 and min(q[1], o[1]) - max(q[0], o[0]) > -.14), None)
+            if m: m[0], m[1], m[2] = min(m[0], o[0]), max(m[1], o[1]), min(m[2], o[2]); del one[k]; k = 0
+            else: k += 1
         rail = lambda c: any(r['n'] >= 5 and -1.3 < c - r['s'] < 2.2 + .03 * max(0, r['s'] - s) for r in self.saw.values())      # a saw runs between two bars: the second one is no wall either
         for k in self.wall: k['hit'] = 0
         for o in one:
@@ -181,9 +186,20 @@ class Eyes:
             if D < -4 or (D > 3.5 and sum(k['h']) < .3 * len(k['h'])): continue
             keep.append(k)
         self.wall = keep
-        # the top bar of a fence (or the flank of an ice block) looks like a second thing 2.5 m behind its feet and within its width; a real second row never stands closer than 3.4 m
-        bar = lambda k: any(1.8 < k['s'] - q['s'] < 3.05 and k['a'] > q['a'] - .1 and k['b'] < q['b'] + .1 and q['n'] >= 3 for q in keep)
-        return [[k['a'], k['b'], k['s'], k['s'] + .8] for k in keep if k['n'] >= 3 and not bar(k) and (len(k['h']) < 6 or sum(k['h']) >= .45 * len(k['h']) or k['s'] - s < 3.5)]
+        # the top bar of a fence (or the flank of an ice block) looks like a second thing 2.5 m behind its feet; a real second row never stands closer than 3.4 m
+        # within the width of the feet it is no wall.  Reaching past them it shows how wide the row at the feet really is (some of its feet were missed): the row gets that width, the bar stays too
+        # what was found to be a bar has no bar of its own: else the feet of the next row pass for one
+        seen = sorted((k for k in keep if k['n'] >= 3), key=lambda k: k['s']); bars, soft = set(), set(); wide = {}
+        for q in seen:
+            if id(q) in bars or id(q) in soft or q.get('bar', 0) > 2: continue
+            for k in seen:
+                if not 1.8 < k['s'] - q['s'] < 3.05: continue
+                if k['a'] > q['a'] - .1 and k['b'] < q['b'] + .1: bars.add(id(k)); k['bar'] = k.get('bar', 0) + 1
+                elif min(k['b'], q['b']) - max(k['a'], q['a']) > -.14 and q['b'] - q['a'] > .3:
+                    if min(k['b'], q['b']) - max(k['a'], q['a']) > .5 * (k['b'] - k['a']): soft.add(id(k)); k['bar'] = k.get('bar', 0) + 1
+                    a, b = wide.get(id(q), (q['a'], q['b'])); a, b = min(a, k['a']), max(b, k['b'])
+                    if a > -.7 or b < .7: wide[id(q)] = (a, b)
+        return [[*wide.get(id(k), (k['a'], k['b'])), k['s'], k['s'] + .8] for k in keep if k['n'] >= 3 and id(k) not in bars and (len(k['h']) < 6 or sum(k['h']) >= .45 * len(k['h']) or k['s'] - s < 3.5)]
     # -------------------------------------------------------------- saws: a blade slides along its rail
     def saws(self, im, w, h, t, z):
         self.behind = []; hide = lambda c: next((k for k in self.wall if k['n'] >= 8 and k['b'] - k['a'] > .8 and 1.5 < c - k['s'] < 5.5 + .05 * max(0, c - self.s)), None)
