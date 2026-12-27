@@ -50,7 +50,7 @@ class World:
             if k == 'saw' and d < 49: self.saw(j, o)
             if j in self.done: continue
             hit = False
-            if k in ('wall', 'spikes', 'fence', 'ice'): hit = self.front + (.2 if self.tail > 0 else 0) < -d < (self.back if self.tail <= 0 else 2.9 if (j * 7919) % 100 < 25 else 1.2) and hi > o[2] and lo < o[3]      # skating: 1.2 to 2.9 m behind its front it caught him one time in four
+            if k in ('wall', 'spikes', 'fence', 'ice'): hit = self.front + (.2 if self.tail > 0 else 0) < -d < (self.back if self.tail <= 0 else 2.9 if (j * 7919) % 100 < 15 else max(1.2, .036 * self.v)) and hi > o[2] and lo < o[3]      # skating: up to .036 s of way behind its front it always caught him (3 of 3 at +37 %: 1.4-1.6 m), from there to 2.9 m seldom
             elif k == 'saw': hit = -.6 < -d < 1.4 and abs(self.saw(j, o) - (lo + hi) / 2) < (.35 if self.rush > 0 and (j * 7919) % 100 < 35 else .17) + (hi - lo) / 2
             elif k == 'flame':
                 if abs(d) < 1.0: hit = abs(o[2] - (lo + hi) / 2) < .07 + (hi - lo) / 2

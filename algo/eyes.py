@@ -207,9 +207,10 @@ class Eyes:
             k = hide(a)
             if k:                                                  # right behind a wide wall its height and the next row make a white line right across: no rail, but whatever shows beside it is a second wall
                 self.behind += [[p, q, a, 0] for p, q in ((k['b'], 1.04), (-1.04, k['a'])) if q - p > .25]; continue
-            m = (a + b) / 2; k = next((k for k in self.saw if abs(k - m) < 1.8), None)
+            m = (a + b) / 2; k = min((k for k in self.saw if abs(k - m) < 1.8 or abs(self.saw[k]['s'] - a) < 2.6), key=lambda k: abs(self.saw[k]['s'] - a), default=None)
             if k is None: k = m; self.saw[k] = dict(s=a, pts=[], n=0, t=t)
-            r = self.saw[k]; r['s'] += .2 * (a - r['s']); r['n'] += 1; r['t'] = t
+            r = self.saw[k]; r['n'] += 1; r['t'] = t
+            if r['n'] < 5 or a - r['s'] < .6: r['s'] += .2 * (a - r['s'])      # a rail is two bars 1.3 m apart, close by they are seen one by one: the second is no rail of its own (a shield beyond it was taken for its blade)
         z.saws = []
         for k in list(self.saw):
             r = self.saw[k]; D = r['s'] - self.s
@@ -222,6 +223,7 @@ class Eyes:
                 if len(T) >= 4:
                     m, um = (Q * T).sum() / Q.sum(), (Q * U).sum() / Q.sum(); vv = (Q * (T - m) * (U - um)).sum() / ((Q * (T - m) ** 2).sum() + .02 * Q.sum()); r['u'] = (t, um - vv * m, float(np.clip(vv, -.55, .55)))
             if 'u' in r and r['n'] >= 5: z.saws.append((r['u'][1] + r['u'][2] * (t - r['u'][0]), r['s'], r['u'][2]))
+        N = {r['s']: r['n'] for r in self.saw.values()}; z.saws = [x for x in z.saws if not any(0 < abs(q[1] - x[1]) < 3 and (N[q[1]], -q[1]) > (N[x[1]], -x[1]) for q in z.saws)]      # real blades never stand closer than 8 m
     # -------------------------------------------------------------- burners: a can that stands still, two jets that turn
     def burners(self, im, w, h, t, z, A):
         s = self.s
@@ -230,7 +232,9 @@ class Eyes:
             if a[4] - a[3] < 1.0: continue
             bat = any(b[0] == 3 and b[8] < 62 and abs(b[1] - a[1]) < .1 and abs(b[3] - a[3]) < 3 for b in A); sh = a[2] > .085 and any(b[0] == 2 and b[2] > .10 and b[5] > .8 * a[5] and abs(b[1] - a[1]) < .06 and abs(b[3] - a[3]) < 1.6 for b in A)
             if bat or (sh and a[8] > 0):                           # a battery's rim, a shield
-                for k in [k for k in self.burn if self.burn[k]['lit'] is None and abs(k - a[3] - s) < 4 and abs(self.burn[k]['u'] - a[1]) < .15]: del self.burn[k]
+                for k in [k for k in self.burn if self.burn[k]['lit'] is None and abs(k - a[3] - s) < 4 and abs(self.burn[k]['u'] - a[1]) < .15]:
+                    r = self.burn[k]; r['no'] = r.get('no', 0) + 1      # one such picture does not outweigh a can seen many times (a battery close to it, a banner over its flame)
+                    if r.get('cans', 0) < 8 or r['no'] >= .25 * r['cans']: del self.burn[k]
                 continue
             if a[8] < 45: continue
             m, u = a[3] + s, float(a[1]); k = next((k for k in self.burn if abs(k - m) < 4 and abs(self.burn[k]['u'] - u) < .35), None)

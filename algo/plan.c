@@ -7,7 +7,7 @@
 #define UL (-.94f)
 #define KM 264
 #define NL 4                        // layers: no new shield, or the 1st / 2nd / 3rd shield ahead taken
-typedef struct { float dt, vmax, body, soft, front, back, chit, csoft, cmove, cacc, umax, tpad, tgrow, ppad, cen, rsaw, rback, rfront, fast, ago, wrear, sure; int K; } Par;
+typedef struct { float dt, vmax, body, soft, front, back, chit, csoft, cmove, cacc, umax, tpad, tgrow, ppad, cen, rsaw, rback, rfront, fast, ago, wrear, sure, tsure; int K; } Par;
 static float H[KM][NU];             // danger of being at u at step k (cost)
 static float G[KM][NU];             // worth picked up there
 static inline float cl(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
@@ -21,7 +21,7 @@ float plan(const Par *P, float u0, const float *S, float shield, const float *so
   float shk[NL - 1], shu[NL - 1]; int nsh = 0;
   float last = -P->ago;                                      // when he last skated; what he passed while skating still reaches as far back just after
   for (int k = 0; k <= K; k++) { float t = k * P->dt, s = S[k], v = (S[k < K ? k + 1 : k] - S[k < K ? k : k - 1]) / P->dt, pad = P->ppad * (t < .5f ? t / .5f : 1), tp = v * (P->tpad + P->tgrow * t); if (v > P->fast) last = t; int tail = t - last < .35f;
-    for (int i = 0; i < ns; i++) { const float *o = solid + 4 * i; float a = o[2] + P->front + (v > P->fast ? P->rfront : 0), far = o[2] + P->back + (o[3] - o[2] - .8f) + (tail ? P->rback : 0), b = tail ? o[2] + P->sure + (o[3] - o[2] - .8f) : far;
+    for (int i = 0; i < ns; i++) { const float *o = solid + 4 * i; float a = o[2] + P->front + (v > P->fast ? P->rfront : 0), far = o[2] + P->back + (o[3] - o[2] - .8f) + (tail ? P->rback : 0), b = tail ? o[2] + (P->tsure * v > P->sure ? P->tsure * v : P->sure) + (o[3] - o[2] - .8f) : far;
       /* skating, an obstacle has caught him up to 2.9 m after its front, but behind the first 1.2 m only one time in four: when two rows leave no clean way between them, that is the better risk */
       if (s > a && s < b) add(k, o[0], o[1], 1, P, pad); else if (s > a - tp && s < b + tp) add(k, o[0], o[1], .5f * (s < a ? 1 - (a - s) / tp : 1 - (s - b) / tp), P, pad);
       if (tail && s >= b && s < far + tp) add(k, o[0], o[1], P->wrear * (s < far ? 1 : .5f * (1 - (s - far) / tp)), P, pad); }
