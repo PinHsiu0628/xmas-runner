@@ -111,11 +111,13 @@ def burners(seed, g, cap):
 def desert(R, rng, at):
     """Both long recordings of the App have hardly a battery left on the road beyond 14,000 m."""
     return [o for o in R if o[0] != 'can' or o[1] < at - 250 or (o[1] < at + 250 and rng.random() < .4)]
-def play(seed, g, cap, opt, noise=1.0, lat=.085, fps=30, trace=None, file='course.json', imm=0, late=0.0, adapt=1, probe=1, lags=None, dry=0, up=1.0, start=0, cap_e=90):
-    rng = random.Random(seed * 1000 + g); R = burners(seed, g, cap) if file == 'burners' else road(seed, g, cap + 700, file); w = World(desert(R, rng, dry) if dry else R, rng, up=up); w.s = start or w.s; w.cap = cap_e; w.e = cap_e - 2.0; w.skates = 4 if file == 'burners' else 0; ey = SimEyes(w, rng, noise); pl = Planner(**opt); cmds = [(-1, 0.0)]; path = None; tn = 0.0; dt = 1 / 120; belief = lat; est = Lag(lat); pro = Probe() if probe else None
+def play(seed, g, cap, opt, noise=1.0, lat=.085, fps=30, trace=None, file='course.json', imm=0, late=0.0, adapt=1, probe=1, lags=None, dry=0, up=1.0, start=0, cap_e=90, stall=0.0):
+    rng = random.Random(seed * 1000 + g); R = burners(seed, g, cap) if file == 'burners' else road(seed, g, cap + 700, file); w = World(desert(R, rng, dry) if dry else R, rng, up=up); w.s = start or w.s; w.cap = cap_e; w.e = cap_e - 2.0; w.skates = 4 if file == 'burners' else 0; ey = SimEyes(w, rng, noise); pl = Planner(**opt); cmds = [(-1, 0.0)]; path = None; froz = None; until = 0.0; nxt = rng.expovariate(1 / 20) if stall else 1e9; burst = 0; held = 0.0; tn = 0.0; dt = 1 / 120; belief = lat; est = Lag(lat); pro = Probe() if probe else None
     while not w.dead and w.s < cap:
         if imm: w.e = max(w.e, imm)                         # endless battery: every game runs the whole road, so hits per km compare cleanly
-        if w.t >= tn:
+        if w.t >= nxt:                                      # the mirror stands still for a moment, often several times half a second apart (measured 27 December 2026)
+            until = w.t + rng.uniform(.7, 1.3) * stall; burst = burst - 1 if burst else rng.choice((0, 0, 2, 4)); nxt = until + (.32 if burst else rng.expovariate(1 / 20)); held = getattr(w, 'shown', 0.0)
+        if w.t >= tn and w.t >= until:
             tn = w.t + max(.012, rng.gauss(1 / fps, .15 / fps)); z = ey.look()
             if adapt:
                 T, C = np.array(cmds).T; est.add(w.t, z.u, T, C); belief = est.d
@@ -125,7 +127,7 @@ def play(seed, g, cap, opt, noise=1.0, lat=.085, fps=30, trace=None, file='cours
             if trace is not None: trace.append((w.t, w.s, z, u0, path[1].copy(), pl.hit))
         if path:                                           # the mouse follows the way continuously; the App shows it after the delay
             u = float(np.interp(w.t + belief - path[0] + .008, np.arange(len(path[1])) * pl.par.dt, path[1])) + path[2]; cmds.append((w.t, u)); cmds = cmds[-90:]
-        L = LAGS[lags](w.t, g) if lags else lat + late + .012 * math.sin(w.t * 3.1) * noise; w.step(dt, float(np.clip(next((c for t, c in reversed(cmds) if t <= w.t - L), cmds[0][1]), -.95, .95)))
+        L = LAGS[lags](w.t, g) if lags else lat + late + .012 * math.sin(w.t * 3.1) * noise; w.shown = held if w.t < until else float(np.clip(next((c for t, c in reversed(cmds) if t <= w.t - L), cmds[0][1]), -.95, .95)); w.step(dt, w.shown)
     return w
 def job(a):
     w = play(*a); return dict(g=a[1], s=w.s, dead=w.dead, hits=w.hits, cans=w.cans, e=w.e)

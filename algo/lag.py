@@ -5,12 +5,15 @@ import numpy as np
 D = np.arange(.03, .3001, .005)
 class Lag:
     def __init__(self, d=.085, sd=.025, taus=(.5, 1.5, 6.0), noise=.02):
-        self.d, self.sd, self.k, self.taus, self.noise = d, sd, 1.0, taus, noise; self.d0 = d; self.reset()
+        self.d, self.sd, self.k, self.taus, self.noise = d, sd, 1.0, taus, noise; self.d0 = d; self.seen = None; self.hold = -9.0; self.reset()
     def reset(self):
         """A new press: the offset is new, what is known about the delay stays."""
         self.S = np.zeros((len(self.taus), len(D), 6)); self.t = None; self.n = 0; self.odd = 0
     def add(self, t, u, T, C, sure=True):
         """u: where the picture taken at t shows him; T, C: when the mouse was sent where (rising times)."""
+        if self.seen is not None and t - self.seen > .085: self.hold = t + .35                  # after a stall pictures and moves arrive in heaps: nothing to learn from that
+        self.seen = t
+        if t < self.hold: return
         if not sure or len(T) < 2 or t - D[-1] < T[0] or (self.t is not None and t <= self.t): return
         x = C[np.clip(np.searchsorted(T, t - D, 'right') - 1, 0, len(C) - 1)]
         if self.n > 20:                                           # one wild reading (a flame for his coat) is left out, several in a row are not

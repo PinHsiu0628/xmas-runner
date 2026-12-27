@@ -35,11 +35,12 @@ class Eyes:
     def __init__(self, view=(0, 0, 1, 1)):
         self.view = np.array(view, np.float32); self.map = ct.create_string_buffer(C.map_size()); self.reset()
     def reset(self):
-        C.map_clear(self.map); self.old = []; self.s = 0.0; self.base = V0; self.fastv = VR; self.bh = []; self.fh = []; self.known = self.launched = self.covered = False; self.top_t = -9.0; self.run_t = self.odd_t = None; self.v = V0; self.hist = []; self.u = 0.0; self.mass = 0; self.lock = 0; self.saw = {}; self.wall = []; self.run = False; self.still_t = None; self.track = []; self.gg = []; self.fast = False; self.fast_t = self.full_t = None; self.skates = 0; self.burn = {}; self.pk = []; self.energy = None; self.t = None; self.x = .5; self.bad = 0; self.sh_on = None; self.sh_n = 0; self.sh_t = -9.0; self.shield_left = 0.0; self.energy_t = -9.0; self.gift = -9.0
+        C.map_clear(self.map); self.old = []; self.s = 0.0; self.base = V0; self.fastv = VR; self.bh = []; self.fh = []; self.known = self.launched = self.covered = False; self.top_t = -9.0; self.run_t = self.odd_t = None; self.v = V0; self.hist = []; self.u = 0.0; self.mass = 0; self.lock = 0; self.saw = {}; self.wall = []; self.run = False; self.still_t = None; self.track = []; self.gg = []; self.fast = False; self.fast_t = self.full_t = None; self.skates = 0; self.burn = {}; self.pk = []; self.energy = None; self.t = None; self.x = .5; self.bad = 0; self.sh_on = None; self.sh_n = 0; self.sh_t = -9.0; self.shield_left = 0.0; self.energy_t = -9.0; self.gift = self.stall_t = -9.0
     # -------------------------------------------------------------- how far he has run
     def odometer(self, im, w, h, t, bx):
         a = np.empty((260, 131), np.float32); C.strip(p(im, U8), w, h, p(self.view), p(a), p(bx), len(bx) // 4); q = ct.c_float(0)
         if not self.old: self.old = [(t, 0.0, a)]; return 0.0
+        if self.run and (t - self.t > .085 or self.still_t and t - self.still_t > .085): self.stall_t = t      # the mirror (or the Mac) stood still: distances of these moments are rough
         k = 0
         while k < len(self.old) - 1 and t - self.old[k][0] > .13: k += 1
         t1, s1, a1 = self.old[k]; dt = t - t1; want = self.s + self.v * (t - self.t) - s1
@@ -217,11 +218,14 @@ class Eyes:
                 continue
             if a[8] < 45: continue
             m, u = a[3] + s, float(a[1]); k = next((k for k in self.burn if abs(k - m) < 4 and abs(self.burn[k]['u'] - u) < .35), None)
+            if k is None:                                            # a burner known only by its flame gives way to its can
+                k = None if a[3] < 14 else next((k for k in self.burn if self.burn[k].get('guess') and abs(self.burn[k]['s'] - m) < 6.5 and abs(self.burn[k]['u'] - u) < .9), None)
+                if k is not None: self.burn[k].update(u=u, s=m, guess=False)
             if k is None:
                 if a[3] < 14: continue
                 if a[3] < 36 and any(abs(b['s'] - m) < 6.5 and abs(b['u'] - u) < .9 and b['n'] >= 3 for b in self.burn.values()): continue      # part of a flame: real cans are seen long before they light
                 k = m; self.burn[k] = dict(s=m, u=u, n=0, pts=[], lit=None, vis=0, got=0)
-            r = self.burn[k]; r['n'] += 1
+            r = self.burn[k]; r['n'] += 1; r['cans'] = r.get('cans', 0) + 1
             if r['n'] < 40 and abs(m - r['s']) < 1.5: r['s'] += .15 * (m - r['s']); r['u'] += .15 * (u - r['u'])
         z.fires = []
         for k in list(self.burn):
@@ -235,7 +239,7 @@ class Eyes:
                 if S[i] > .35 and S[i] > 1.35 * np.median(S) and not cov:
                     ph = np.arange(36) * math.pi / 18; W = S ** 4; an = math.atan2((W * np.sin(ph)).sum(), (W * np.cos(ph)).sum()) / 2; r['pts'] = (r['pts'] + [(t, an, D)])[-60:]; r['got'] += vis
                     if r['lit'] is None: r['lit'] = t
-            if r['vis'] >= 10 and max(r['got'], r.get('weak', 0)) < .3 * r['vis']: continue          # it should burn by now and does not: a battery's rim, a sign
+            if r['vis'] >= 10 and max(r['got'], r.get('weak', 0)) < .3 * r['vis'] and not r.get('sure'): continue          # it should burn by now and does not: a battery's rim, a sign
             if r['n'] >= 5 and (r['lit'] is not None or D > 28 or r.get('cov', 0) > r['vis'] or r.get('weak', 0) >= 3 or ('t38' in r and r['n'] >= 10 and r['vis'] < 10)): z.fires.append((r['u'], r['s'], self.clock(r, t, D), r['lit']))
     def clock(self, r, t, D):
         """Its angle now. Every burner lights lying across the road when he is 38 m away and turns at 60 degrees a second, so the moment he
@@ -243,9 +247,10 @@ class Eyes:
         w = -math.pi / 3
         if D > 38: return []
         T, S = zip(*self.track); at = r['s'] - 38.0
-        if S[0] <= at and S[-1] >= at: r['t38'] = float(np.interp(at, S, T))
+        if S[0] <= at and S[-1] >= at:
+            r['t38'] = float(np.interp(at, S, T)); r['rough'] = r.get('rough', False) or abs(r['t38'] - self.stall_t) < 1.0
         base = math.pi + w * (t - r['t38']) if 't38' in r else None; good = [(tt, a) for tt, a, d in r['pts'] if 7 < d < 32]
-        if base is not None: P = [math.remainder(a + w * (t - tt) - base, math.pi) for tt, a in good]; P = [x for x in P if abs(x) < .22]; return [(t, base + (float(np.clip(np.median(P), -.06, .06)) if len(P) >= 4 else 0.0), D)]
+        if base is not None: P = [math.remainder(a + w * (t - tt) - base, math.pi) for tt, a in good]; w_, c_ = (.45, .30) if r.get('rough') else (.22, .06); P = [x for x in P if abs(x) < w_]; return [(t, base + (float(np.clip(np.median(P), -c_, c_)) if len(P) >= (2 if r.get('rough') else 4) else 0.0), D)]      # passed during a stall the moment is only roughly known: then the picture counts more
         if len(good) < 3: return []
         x = [2 * (a + w * (t - tt)) for tt, a in good]; m = max(x, key=lambda q: sum(math.cos(q - y) > .9 for y in x)); x = [math.remainder(y - m, 2 * math.pi) for y in x if math.cos(y - m) > .8]; return [(t, (m + float(np.median(x))) / 2, D)]
     # -------------------------------------------------------------- pickups: kind 0 skate, 1 shield, 2 battery, 3 magnet
@@ -276,8 +281,8 @@ class Eyes:
                 if len(q['like']) >= 4 and m < .69 and 9 < D < 31 and self.run:
                     a, b = q['u'] + math.copysign(.47, q['u']), q['s'] + 1.7
                     near = [r for r in self.burn.values() if abs(r['s'] - b) < 6.5 and abs(r['u'] - a) < .9]
-                    for r in near: r['n'] = max(5, r['n']); r['lit'] = r['lit'] or t          # its can was seen only a few times before something covered it
-                    if abs(a) < 1.05 and not near: self.burn[b] = dict(s=b, u=a, n=5, pts=[], lit=t, vis=0, got=0)
+                    for r in near: r['n'] = max(5, r['n']); r['lit'] = r['lit'] or t; r['sure'] = True          # its can was seen only a few times before something covered it
+                    if abs(a) < 1.05 and not near: self.burn[b] = dict(s=b, u=a, n=5, pts=[], lit=t, vis=0, got=0, guess=True, sure=True)
         RISE = (.03, .065, 0, .03); z.picks = [(kd := int(np.argmax(q['kind'])), q['u'], q['s'] - RISE[kd] * max(0, q['s'] - s - 5), q['n']) for q in self.pk if q['n'] >= 3 and (q['kind'][1] < max(q['kind']) or q.get('real'))]
     def colour(self, d0=-6, d1=72):
         """The map as a picture (far end on top), for looking at it."""
