@@ -34,6 +34,7 @@ class Scene:
 class Eyes:
     def __init__(self, view=(0, 0, 1, 1)):
         self.view = np.array(view, np.float32); self.map = ct.create_string_buffer(C.map_size()); self.reset()
+    dark = 0
     def reset(self):
         C.map_clear(self.map); self.old = []; self.s = 0.0; self.base = V0; self.fastv = VR; self.bh = []; self.fh = []; self.known = self.launched = self.covered = False; self.top_t = -9.0; self.run_t = self.odd_t = None; self.v = V0; self.hist = []; self.u = 0.0; self.mass = 0; self.lock = 0; self.saw = {}; self.wall = []; self.run = False; self.still_t = None; self.track = []; self.gg = []; self.fast = False; self.fast_t = self.full_t = None; self.skates = 0; self.burn = {}; self.pk = []; self.energy = None; self.t = None; self.x = .5; self.bad = 0; self.sh_on = None; self.sh_n = 0; self.sh_t = -9.0; self.shield_left = 0.0; self.energy_t = -9.0; self.gift = self.stall_t = -9.0
     # -------------------------------------------------------------- how far he has run
@@ -72,8 +73,9 @@ class Eyes:
     def hud(self, im, w, h, t):
         v = self.view; y = int((v[1] + .1392 * v[3]) * h); xs = ((v[0] + np.linspace(.262, .770, 128) * v[2]) * w).astype(int)
         r = im[max(0, y - 3):y + 4, np.clip(xs, 0, w - 1)].astype(np.int16); g = ((r[..., 1] > r[..., 0] + 25) & (r[..., 1] > r[..., 2] + 45)).mean(0) > .35; dark = (r.max(2) < 75).mean(0) > .5
+        self.dark = self.dark + 1 if not g.any() and dark.mean() > .8 else 0
         if g.any() and (g | dark).mean() > .5: self.energy_t = t; e = (np.flatnonzero(g)[-1] + 1) / 128 * 90; self.energy = e if self.energy is None or abs(e - self.energy) < 8 else self.energy + .3 * (e - self.energy)
-        elif self.run and self.energy is not None and self.energy < 14 and dark.mean() > .7 and self.run: self.energy_t = t; self.energy = min(self.energy, 2.0)      # nearly empty: the green is too short to see, he still runs
+        elif self.run and self.energy is not None and (self.energy < 14 or self.dark > 15) and dark.mean() > .7: self.energy_t = t; self.energy = min(self.energy, 2.0)      # nearly empty: the green is too short to see, he still runs
         # the shield's icon always stands in one of three places and always looks the same; flames, gold trim and banners do not.  It stays 3.73 s
         ys = ((v[1] + ICON_Y * v[3]) * h).astype(int); xs = np.clip(((v[0] + ICON_X * v[2]) * w).astype(int), 0, w - 1); q = im[ys[..., None], xs[:, None, None, :]].astype(np.float32); q -= q.mean((2, 3, 4), keepdims=True)
         on = ((q * ICON).sum((2, 3, 4)) / np.sqrt((q * q).sum((2, 3, 4)) + 1)).max() > .58

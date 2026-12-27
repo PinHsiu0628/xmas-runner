@@ -4,8 +4,8 @@ import numpy as np
 from core import lib, p, ct
 P_ = lib('plan'); P_.plan.restype = ct.c_float
 class Par(ct.Structure):
-    _fields_ = [(n, ct.c_float) for n in 'dt vmax body soft front back chit csoft cmove cacc umax tpad tgrow ppad cen rsaw rback rfront fast ago wrear sure tsure'.split()] + [('K', ct.c_int)]
-DEF = dict(dt=.0125, vmax=30, body=.10, soft=.16, front=-1.0, back=2.4, chit=120, csoft=8, cmove=.25, cacc=.1, umax=.89, tpad=.05, tgrow=.05, ppad=.02, cen=.5, rsaw=.35, rback=.9, rfront=.4, fast=29.0, ago=9.0, wrear=.25, sure=1.2, tsure=.037, K=200)
+    _fields_ = [(n, ct.c_float) for n in 'dt vmax body soft front back chit csoft cmove cacc umax tpad tgrow ppad cen rsaw rback rfront fast ago wrear sure tsure trun wrun'.split()] + [('K', ct.c_int)]
+DEF = dict(dt=.0125, vmax=30, body=.10, soft=.16, front=-1.0, back=2.4, chit=120, csoft=8, cmove=.25, cacc=.1, umax=.89, tpad=.05, tgrow=.05, ppad=.02, cen=.5, rsaw=.35, rback=.9, rfront=.4, fast=29.0, ago=9.0, wrear=.25, sure=1.2, tsure=.037, trun=.095, wrun=.6, K=200)
 WORTH = dict(wk=.5, wl=-20.0, wf=10.0, wn=0.0, ws=4.0, wc=8.0, wm=10.0, full=65.0, calm=60.0, least=.06, few=1.5, low=60.0, dk=3.0, quick=29.0, qfew=0.0, wary=3.0)            # skate, shield, battery, magnet; above `full` a battery is worth less and less
 OMEGA = -math.pi / 3                                    # every burner turns at exactly 60 degrees a second
 FULL = 9                                               # skates that fill the bar
