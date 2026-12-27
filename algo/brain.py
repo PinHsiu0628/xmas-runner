@@ -6,12 +6,12 @@ P_ = lib('plan'); P_.plan.restype = ct.c_float
 class Par(ct.Structure):
     _fields_ = [(n, ct.c_float) for n in 'dt vmax body soft front back chit csoft cmove cacc umax tpad tgrow ppad cen rsaw rback rfront fast ago wrear sure tsure trun wrun vtop cfast'.split()] + [('K', ct.c_int)]
 DEF = dict(dt=.0125, vmax=30, body=.10, soft=.16, front=-1.0, back=2.4, chit=120, csoft=8, cmove=.25, cacc=.1, umax=.89, tpad=.05, tgrow=.05, ppad=.02, cen=.5, rsaw=.35, rback=.9, rfront=.4, fast=29.0, ago=9.0, wrear=.25, sure=1.2, tsure=.037, trun=.095, wrun=.6, vtop=60.0, cfast=6.0, K=200)
-WORTH = dict(wk=.5, wl=-20.0, wf=10.0, wn=0.0, ws=4.0, wc=8.0, wm=10.0, full=65.0, calm=60.0, least=.06, few=1.5, low=60.0, dk=3.0, quick=29.0, qfew=0.0, wary=3.0)            # skate, shield, battery, magnet; above `full` a battery is worth less and less
+WORTH = dict(wk=.5, wl=-20.0, wf=10.0, wn=0.0, ws=4.0, wc=8.0, wm=10.0, full=65.0, calm=60.0, least=.06, few=1.5, low=60.0, dk=3.0, quick=29.0, qfew=0.0, wary=3.0, smooth=.12)            # skate, shield, battery, magnet; above `full` a battery is worth less and less
 OMEGA = -math.pi / 3                                    # every burner turns at exactly 60 degrees a second
 FULL = 9                                               # skates that fill the bar
 LIT = 38.0                                             # ... from lying across the road, starting this far away
 class Planner:
-    def __init__(self, **kw): self.w = dict(WORTH, **{k: v for k, v in kw.items() if k in WORTH}); self.o = dict(DEF, **{k: v for k, v in kw.items() if k in DEF}); self.par = Par(**self.o); self.prev = None; self.hit = 0; self.near = None; self.got = -9.0; self.use = True; self.fire_s = -999.0; self.cans = []; self.s0 = None; self.dry = False; self.rushed = -9.0; self.seen = None; self.stall = -9.0
+    def __init__(self, **kw): self.w = dict(WORTH, **{k: v for k, v in kw.items() if k in WORTH}); self.o = dict(DEF, **{k: v for k, v in kw.items() if k in DEF}); self.par = Par(**self.o); self.prev = None; self.hit = 0; self.near = None; self.got = -9.0; self.use = True; self.fire_s = -999.0; self.cans = []; self.s0 = None; self.dry = False; self.rushed = -9.0; self.seen = None; self.stall = -9.0; self.steps = []
     def worth(self, kind, e, nth=0):
         """What a pickup is worth, in the units of a collision step (one collision = about 36 battery = 100)."""
         e = 60 if e is None else e
@@ -38,9 +38,14 @@ class Planner:
         elif a is not None: V = np.where(t < a, v, fast)
         else: V = np.full(len(t), slow if 0 <= z.t - self.rushed < .5 else v)
         s = np.concatenate([[0], np.cumsum(V)]) * self.par.dt; before = np.interp(t0 - z.t, np.arange(len(s)) * self.par.dt, s); return before, np.interp(t0 - z.t + np.arange(self.par.K + 1) * self.par.dt, np.arange(len(s)) * self.par.dt, s) - before
+    def where(self, z):
+        """His distance at z.t.  A picture's time is up to 10 ms off (half a metre while skating); the mean of the last few, each carried on at his speed, is not."""
+        if self.steps and (z.s < self.steps[-1][1] or z.t - self.steps[-1][0] > .085 or abs(z.v - self.steps[-1][2]) > .1 * z.v): self.steps = []
+        self.steps = [q for q in self.steps if z.t - q[0] < self.w['smooth'] and abs(q[2] - z.v) < .06 * z.v] + [(z.t, z.s, z.v)]
+        return z.s + float(np.clip(np.mean([s + z.v * (z.t - t) - z.s for t, s, v in self.steps]), -.9, .9))
     def __call__(self, z, u0, t0):
         """u0: where he will be at t0 (when a move sent now arrives). -> path from t0 on, one place every dt."""
-        before, S = self.way(z, t0); ds = z.s + before; v = max(8.0, z.v); f = np.float32; S = S.astype(f)
+        before, S = self.way(z, t0); ds = self.where(z) + before; v = max(8.0, z.v); f = np.float32; S = S.astype(f)
         so = np.array([[a, b, c - ds, d - ds] for a, b, c, d in z.solid if c - ds < 80] or np.zeros((0, 4)), f)
         sw = np.array([[u + vu * (t0 - z.t), s - ds, vu] for u, s, vu in z.saws] or np.zeros((0, 3)), f)
         fi = []

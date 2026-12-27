@@ -56,6 +56,8 @@ def hook(pl, pilot):
         R.append(dict(t=t, s=z.s + add, v=z.v, u=z.u, e=z.energy, q=z.q, solid=[[a, b, c + add, d + add] for a, b, c, d in z.solid], saws=[(a, b + add, c) for a, b, c in z.saws], rails=z.rails, picks=[(k, a, b + add, n) for k, a, b, n in z.picks], fires=[(a, b + add, c[-1] if c else None, d) for a, b, c, d in z.fires])); return z
     pl.e.look = look
 play.main(mac, sys.argv[4:] + ['--out', os.path.join(play.HERE, 'runs', 'fake')], hook=hook)
+T_, S_ = np.array([(a, b) for a, b, _ in way]).T                                  # a picture's time is up to 10 ms off: judge him by the smooth way
+way = [(t, float(np.polyval(np.polyfit(T_[k] - t, S_[k], 1), 0)) if 4 < i < len(way) - 5 else s, u) for i, (t, s, u) in enumerate(way) for k in [slice(max(0, i - 4), i + 5)]]
 W2 = []
 for (a, s0, u0), (b, s1, u1) in zip(way, way[1:]):
     for q in range(4): x = a + (b - a) * q / 4; W2.append((x, s0 + (s1 - s0) * q / 4, u0 + (u1 - u0) * q / 4))
