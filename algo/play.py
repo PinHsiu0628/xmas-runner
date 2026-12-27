@@ -73,7 +73,7 @@ class Player:
         k = im[::16, ::16].tobytes()
         if k == self.last and t - (self.z.t if self.z else 0) < .25: return None
         self.last = k; self.z = self.e.look(im, t); e = self.e
-        good = e.run and self.z.moving and e.mass > 2 and t - e.energy_t < .5 and 18 < e.v < 47
+        good = e.run and self.z.moving and e.mass > 2 and t - e.energy_t < .5 and 18 < e.v < 82
         self.ok = min(60, self.ok + 1) if good else max(0, self.ok - 2); return self.z
     def drive(self, t):
         """One decision on the last scene. Presses only while a game is clearly running."""

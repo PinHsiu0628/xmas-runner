@@ -9,6 +9,7 @@ from core import lib, p, ct
 C = lib('sight'); U8 = ct.c_uint8
 for f in ('shift', 'santa_x', 'blade'): getattr(C, f).restype = ct.c_float
 V0, VR = 23.0, 34.5                                     # the App's running and skating speed, m/s
+TOP = 84.0                                              # faster than he can ever be with all upgrades
 HALF = 5.1                                              # half the road, m
 FEET = .735                                             # height of his feet in the picture
 
@@ -34,7 +35,7 @@ class Eyes:
     def __init__(self, view=(0, 0, 1, 1)):
         self.view = np.array(view, np.float32); self.map = ct.create_string_buffer(C.map_size()); self.reset()
     def reset(self):
-        C.map_clear(self.map); self.old = []; self.s = 0.0; self.base = V0; self.fastv = VR; self.bh = []; self.fh = []; self.v = V0; self.hist = []; self.u = 0.0; self.mass = 0; self.lock = 0; self.saw = {}; self.wall = []; self.run = False; self.still_t = None; self.track = []; self.gg = []; self.fast = False; self.fast_t = self.full_t = None; self.skates = 0; self.burn = {}; self.pk = []; self.energy = None; self.t = None; self.x = .5; self.bad = 0; self.sh_on = None; self.sh_n = 0; self.sh_t = -9.0; self.shield_left = 0.0; self.energy_t = -9.0; self.gift = -9.0
+        C.map_clear(self.map); self.old = []; self.s = 0.0; self.base = V0; self.fastv = VR; self.bh = []; self.fh = []; self.known = self.launched = self.covered = False; self.top_t = -9.0; self.run_t = self.odd_t = None; self.v = V0; self.hist = []; self.u = 0.0; self.mass = 0; self.lock = 0; self.saw = {}; self.wall = []; self.run = False; self.still_t = None; self.track = []; self.gg = []; self.fast = False; self.fast_t = self.full_t = None; self.skates = 0; self.burn = {}; self.pk = []; self.energy = None; self.t = None; self.x = .5; self.bad = 0; self.sh_on = None; self.sh_n = 0; self.sh_t = -9.0; self.shield_left = 0.0; self.energy_t = -9.0; self.gift = -9.0
     # -------------------------------------------------------------- how far he has run
     def odometer(self, im, w, h, t, bx):
         a = np.empty((260, 131), np.float32); C.strip(p(im, U8), w, h, p(self.view), p(a), p(bx), len(bx) // 4); q = ct.c_float(0)
@@ -51,7 +52,7 @@ class Eyes:
         if froze > .1: lo, hi = int((want - self.v * froze - 1.6) / .25), int((want + 2.5) / .25) + 1          # the game may have stood still too
         elif self.run: lo, hi = int((want - 1.2) / .25), int((want + 1.2) / .25) + 1
         elif self.lock > 5: lo, hi = int((want - 1.6) / .25), int((want + 1.6) / .25) + 1
-        else: lo, hi = 0, int(48 * dt / .25) + 4
+        else: lo, hi = 0, int(TOP * dt / .25) + 4
         d = C.shift(p(a1), p(a), max(0, lo), max(2, hi), ct.c_float(0), ct.byref(q)); q = q.value; s = s1 + d
         good = q > (.05 if self.lock > 5 else .16)
         if good: self.lock = min(20, self.lock + 1); self.bad = 0
@@ -62,9 +63,9 @@ class Eyes:
         self.hist = [(a_, b_) for a_, b_ in self.hist if t - a_ < .45] + ([(t, s)] if good else [])
         if len(self.hist) > 4 and self.hist[-1][0] - self.hist[0][0] > .15:
             T, S = np.array(self.hist).T; T = T - t; wt = np.exp(T / .22); m, ms = (wt * T).sum() / wt.sum(), (wt * S).sum() / wt.sum(); v = (wt * (T - m) * (S - ms)).sum() / max(1e-9, (wt * (T - m) ** 2).sum())
-            if 0 <= v < 48 and q > .08: self.v += .5 * (v - self.v)
+            if 0 <= v < TOP and q > .08: self.v += .5 * (v - self.v)
         self.run = self.lock > 5 and (self.run or self.v > 20)
-        if self.run: self.v = min(46.0, max(20.0, self.v))        # he runs or he skates, nothing slower
+        if self.run: self.v = min(TOP - 2, max(20.0, self.v))        # he runs or he skates, nothing slower
         self.old = (self.old + [(t, s, a)])[-9:]; self.s = s; return q
     # -------------------------------------------------------------- the battery, the shield
     def hud(self, im, w, h, t):
@@ -85,17 +86,27 @@ class Eyes:
         if fast and not self.fast: self.fast_t = t - .21; self.full_t = None                                  # the measured speed lags: against the road itself every one of some 100 rushes began this much earlier
         if not fast: self.fast_t = None
         self.fast = fast
+        if self.gg[-1] > 13.3: self.top_t = t
         if self.gg[-1] > 13.3 and not fast and self.run: self.full_t = self.full_t or t
         if self.full_t and t - self.full_t > .8: self.full_t = None
         self.skates = 0 if fast and t - self.fast_t < .65 else int(round((n + .3) / 1.6)) if n > .8 else 0
     def speeds(self, t):
         """How fast he runs and how fast he skates: 23 and 34.5 m/s without the speed upgrade, measured in case he has it."""
-        if not self.run or self.lock < 15 or self.still_t: return
+        if not self.run: self.run_t = None; return
+        self.run_t = self.run_t or t
+        if self.shield_left > 0 and not self.covered: self.covered = self.launched = True; self.known = False; self.bh = []      # the sprint at the start is over: a shield covers him
+        if t - self.run_t > 3.5: self.launched = True
+        if self.lock < 15 or self.still_t: return
         a = t - self.fast_t if self.fast_t else None
-        if a is None and not self.full_t and 20.5 < self.v < 31: self.bh = (self.bh + [self.v])[-240:]
-        elif a is not None and .8 < a < 4.6: self.fh = (self.fh + [self.v])[-240:]
-        if len(self.bh) >= 60: b = float(np.median(self.bh)); self.base = b if abs(b - V0) > .5 else V0
-        self.fastv = float(np.median(self.fh)) if len(self.fh) >= 60 and abs(np.median(self.fh) - VR) > .8 else 1.5 * self.base
+        # he skates only for the 5 s after a full gauge.  All the rest is running, however fast that is
+        if self.launched and t - self.top_t > 5.7 and 20.5 < self.v < 48:
+            if not self.known or .86 * self.base < self.v < 1.2 * self.base: self.bh = (self.bh + [self.v])[-240:]; self.odd_t = None
+            else:
+                self.odd_t = self.odd_t or t
+                if t - self.odd_t > 7: self.known = False; self.bh = []; self.fh = []; self.odd_t = None      # longer than any rush: the learned speed was wrong
+        if a is not None and self.known and .8 < a < 4.6: self.fh = (self.fh + [self.v])[-240:]
+        if len(self.bh) >= 20: b = float(np.median(self.bh)); self.base = b if abs(b - V0) > .5 else V0; self.known = self.known or len(self.bh) >= 60
+        self.fastv = float(np.median(self.fh)) if len(self.fh) >= 60 and abs(np.median(self.fh) - 1.5 * self.base) > .8 else 1.5 * self.base
     def boxes(self, im, w, h, t):
         """Screen places that something covers just now: a gift, an animal on its ribbon."""
         v = self.view; out = []

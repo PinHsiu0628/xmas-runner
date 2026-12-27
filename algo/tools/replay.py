@@ -12,7 +12,7 @@ def truth(R):
     for r in R:
         for o in r['solid']:
             D = o[2] - r['s']
-            if 1.5 < D < 5.5:
+            if 1.5 < D < 1.5 + .175 * max(23, r['v']):               # about the same number of pictures at every speed
                 w = next((w for w in W if abs(np.median(w[2]) - o[2]) < 1.3 and min(np.median(w[1]), o[1]) - max(np.median(w[0]), o[0]) > .3 * min(o[1] - o[0], np.median(w[1]) - np.median(w[0]))), None)
                 if w is None: w = [[], [], [], []]; W.append(w)
                 for a, b in zip(w, o): a.append(b)

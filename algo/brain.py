@@ -6,7 +6,7 @@ P_ = lib('plan'); P_.plan.restype = ct.c_float
 class Par(ct.Structure):
     _fields_ = [(n, ct.c_float) for n in 'dt vmax body soft front back chit csoft cmove cacc umax tpad tgrow ppad cen rsaw rback rfront fast ago wrear sure'.split()] + [('K', ct.c_int)]
 DEF = dict(dt=.0125, vmax=26, body=.10, soft=.16, front=-1.0, back=2.4, chit=120, csoft=8, cmove=.25, cacc=.1, umax=.89, tpad=.05, tgrow=.05, ppad=.02, cen=.5, rsaw=.35, rback=.9, rfront=.4, fast=29.0, ago=9.0, wrear=.25, sure=1.2, K=200)
-WORTH = dict(wk=.5, wl=-20.0, wf=10.0, wn=0.0, ws=4.0, wc=8.0, wm=10.0, full=65.0, calm=60.0, least=.06, few=1.5, low=60.0, dk=3.0)            # skate, shield, battery, magnet; above `full` a battery is worth less and less
+WORTH = dict(wk=.5, wl=-20.0, wf=10.0, wn=0.0, ws=4.0, wc=8.0, wm=10.0, full=65.0, calm=60.0, least=.06, few=1.5, low=60.0, dk=3.0, quick=29.0)            # skate, shield, battery, magnet; above `full` a battery is worth less and less
 OMEGA = -math.pi / 3                                    # every burner turns at exactly 60 degrees a second
 FULL = 9                                               # skates that fill the bar
 LIT = 38.0                                             # ... from lying across the road, starting this far away
@@ -27,7 +27,8 @@ class Planner:
         if self.s0 is None or z.s < self.s0: self.s0 = z.s; self.cans = []
         for k, u, s, n in z.picks:
             if k == 2 and s - z.s < 25 and not any(abs(q - s) < 2 for q in self.cans[-8:]) and not any(abs(f[1] - s) < 4 and abs(f[0] - u) < .2 for f in z.fires): self.cans.append(s)
-        self.cans = [q for q in self.cans if q > z.s - 300]; self.dry = z.s - self.s0 > 300 and len(self.cans) <= self.w['few'] or (z.energy is not None and z.energy < self.w['low'])
+        self.cans = [q for q in self.cans if q > z.s - 300]; quick = (getattr(z, 'base', None) or 23.0) > self.w['quick']      # with a big speed upgrade a rush is too dangerous but where no battery stands at all (88 simulated games at +37 %: hits per km .09 instead of .13)
+        self.dry = z.s - self.s0 > 300 and len(self.cans) <= (0 if quick else self.w['few']) or (not quick and z.energy is not None and z.energy < self.w['low'])
     def way(self, z, t0):
         """-> (metres he runs before t0, metres run at each step from then on).  He is fast for exactly 5 s, and that begins .07 s after the ninth skate;
         the measured speed follows such a change late, so the learned speeds are used around it."""
