@@ -13,5 +13,5 @@ def main():
     if swap > 8: bad.append('記憶體不夠，有 %.1f GB 被搬到硬碟上：最有效的是重新開機' % swap)
     bad += ['「%s」佔用 %.0f%% 處理器' % (n, c) for c, r, n in sorted(P, reverse=True)[:3] if c > 60] + ['「%s」佔用 %.1f GB 記憶體' % (n, r) for c, r, n in P if r > 5]
     if not bad: print('電腦夠順，可以玩。'); return 0
-    print('\n注意：這台 Mac 現在容易頓一下，頓了就容易撞。'); [print('  - ' + b) for b in bad]; print('建議先重新開機，只留 iPhone 鏡像輸出，再開始。'); return 1
+    print('\n注意：這台 Mac 現在容易頓一下，頓了就容易撞。'); [print('  - ' + b) for b in bad]; up = time.time() - float(re.search(r'sec = (\d+)', sh('sysctl', 'kern.boottime')).group(1)); print('建議先重新開機，只留 iPhone 鏡像輸出，再開始。' if swap > 8 or any(r > 5 for c, r, n in P) else '剛開機，系統還在整理檔案：等幾分鐘再試一次。' if up < 3600 else '先關掉上面的程式，或等它忙完再試一次。'); return 1
 if __name__ == '__main__': sys.exit(main())
