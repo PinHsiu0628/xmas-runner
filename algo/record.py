@@ -28,6 +28,7 @@ import threading
 import time
 
 import numpy as np
+from words import w as word
 
 FPS = 30
 GAP = 2.0          # seconds: a longer pause between pictures is cut short in the video
@@ -63,7 +64,7 @@ class Recorder:
         self.closed = False
         self.video_ok = self.ffmpeg is not None
         if not self.video_ok:
-            self.say('沒有找到 ffmpeg，只記錄 AI 的判斷，不錄畫面（brew install ffmpeg 之後就會錄）')
+            self.say(word('沒有找到 ffmpeg，只記錄 AI 的判斷，不錄畫面（brew install ffmpeg 之後就會錄）', 'ffmpeg not found: only the decisions are logged, no video (brew install ffmpeg to get it)'))
         self.proc = None
         self.vsize = None
         self.vfile = 0
@@ -140,7 +141,7 @@ class Recorder:
                 else:
                     self._frame(*item[1:])
             except Exception as e:          # a broken pipe, a full disk: keep the AI playing
-                self.say(f'錄影出錯，之後不再錄畫面：{e}')
+                self.say(word('錄影出錯，之後不再錄畫面：', 'Recording failed, no more video: ') + str(e))
                 self.video_ok = False
                 self._close_video()
 
@@ -150,7 +151,7 @@ class Recorder:
         if self.video_ok and t - self.t_disk > 30:
             self.t_disk = t
             if shutil.disk_usage(self.folder).free < MIN_FREE:
-                self.say('磁碟快滿了（剩不到 3 GB），之後不再錄畫面，只記錄 AI 的判斷')
+                self.say(word('磁碟快滿了（剩不到 3 GB），之後不再錄畫面，只記錄 AI 的判斷', 'The disk is almost full (under 3 GB left): no more video, only the decisions are logged'))
                 self.video_ok = False
                 self._close_video()
         if self.video_ok and rgb is not None:
