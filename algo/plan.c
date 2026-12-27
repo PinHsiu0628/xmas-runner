@@ -7,7 +7,7 @@
 #define UL (-.94f)
 #define KM 264
 #define NL 4                        // layers: no new shield, or the 1st / 2nd / 3rd shield ahead taken
-typedef struct { float dt, vmax, body, soft, front, back, chit, csoft, cmove, cacc, umax, tpad, tgrow, ppad, cen, rsaw, rback, rfront, fast, ago, wrear, sure, tsure, trun, wrun; int K; } Par;
+typedef struct { float dt, vmax, body, soft, front, back, chit, csoft, cmove, cacc, umax, tpad, tgrow, ppad, cen, rsaw, rback, rfront, fast, ago, wrear, sure, tsure, trun, wrun, vtop, cfast; int K; } Par;
 static float H[KM][NU];             // danger of being at u at step k (cost)
 static float G[KM][NU];             // worth picked up there
 static inline float cl(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
@@ -34,14 +34,15 @@ float plan(const Par *P, float u0, const float *S, float shield, const float *so
     if (o[3] < 0) { for (int q = 0; q <= K; q++) if (S[q] > o[2] - 1.0f && S[q] < o[2] + 1.8f) for (int j = 0; j < NU; j++) { float d = fabsf(UL + j * DU - o[1]); if (d < .43f) G[q][j] += .3f * o[3] * (d < .37f ? 1 : (.43f - d) / .06f); } continue; }        // to be left lying: keep clear all the way past it
     for (int j = 0; j < NU; j++) { float d = fabsf(UL + j * DU - o[1]); G[k][j] += o[3] * (d < .26f ? 1 : d < .36f ? 1 - (d - .26f) / .10f : 0); } }
   // layer L > 0: shield L-1 was taken and holds from its moment on
-  static float V[2][NL][NU]; static signed char mv[KM][NL][NU]; static unsigned char up[KM][NL][NU]; int J = (int)(P->vmax * P->dt / DU + .5f); if (J > 47) J = 47; if (J < 1) J = 1;
-  float mc[100]; for (int d = -J; d <= J; d++) { float x = d * DU / P->dt; mc[d + J] = (P->cmove * fabsf(x) + P->cacc * x * x) * P->dt; }
+  static float V[2][NL][NU]; static signed char mv[KM][NL][NU]; static unsigned char up[KM][NL][NU]; int J = (int)((P->vtop > P->vmax ? P->vtop : P->vmax) * P->dt / DU + .5f); if (J > 47) J = 47; if (J < 1) J = 1;
+  float mc[100]; for (int d = -J; d <= J; d++) { float x = d * DU / P->dt; float y = fabsf(x) < P->vmax ? fabsf(x) : P->vmax; mc[d + J] = (P->cmove * y + P->cacc * y * y) * P->dt + (fabsf(x) > P->vmax + .8f ? P->cfast : 0); }      /* faster than vmax: he can (91 big moves in the App show no limit), but it leaves no time to correct, so it is kept for what would hit him otherwise */
   int cur = 0; for (int L = 0; L <= nsh; L++) for (int j = 0; j < NU; j++) V[0][L][j] = P->cen * fabsf(UL + j * DU);
   for (int k = K; k >= 0; k--) { int nx = 1 - cur;
     for (int L = 0; L <= nsh; L++) { float B[NU]; int M[NU]; const float *W = V[cur][L];
       if (k == K) for (int j = 0; j < NU; j++) { B[j] = W[j]; M[j] = 0; }
       else { float pd[NU + 96]; for (int j = 0; j < NU + 96; j++) pd[j] = 1e18f; memcpy(pd + 48, W, sizeof(float) * NU); for (int j = 0; j < NU; j++) { B[j] = W[j] + mc[J]; M[j] = 0; }
-        for (int d = -J; d <= J; d++) { const float *q = pd + 48 + d; float m = mc[d + J]; for (int j = 0; j < NU; j++) { float c = q[j] + m; int y = c < B[j]; B[j] = y ? c : B[j]; M[j] = y ? d : M[j]; } } }
+        int Jk = (S[k + 1] - S[k]) / P->dt > P->fast ? J : (int)(P->vmax * P->dt / DU + .5f); if (Jk > J) Jk = J;      /* running there is time enough without it */
+        for (int d = -Jk; d <= Jk; d++) { const float *q = pd + 48 + d; float m = mc[d + J]; for (int j = 0; j < NU; j++) { float c = q[j] + m; int y = c < B[j]; B[j] = y ? c : B[j]; M[j] = y ? d : M[j]; } } }
       float t = k * P->dt, safe = shield - .25f; if (L > 0) { float e = shk[L - 1] * P->dt + 3.75f; if (k >= shk[L - 1] + .05f / P->dt && e > safe) safe = e; }
       for (int j = 0; j < NU; j++) { float u = UL + j * DU, c = t < safe ? .06f * H[k][j] : H[k][j]; if (fabsf(u) > P->umax) c += 40 * (fabsf(u) - P->umax) / .04f; if (prev) c += .15f * fabsf(u - prev[k]) * (t < 1);
         V[nx][L][j] = B[j] + c * P->dt * 23 - G[k][j]; mv[k][L][j] = M[j]; up[k][L][j] = 0; } }

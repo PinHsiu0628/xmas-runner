@@ -60,7 +60,7 @@ class Eyes:
         if good: self.lock = min(20, self.lock + 1); self.bad = 0
         else:
             self.bad += 1; s = self.s + self.v * (t - self.t)
-            if self.bad > 8: self.lock = 0; self.run = False
+            if self.bad > (45 if t - self.energy_t < .1 else 8): self.lock = 0; self.run = False      # a gift and a banner together can hide the road for half a second; with the battery bar still lit he runs on
         s = max(s, self.s)
         self.hist = [(a_, b_) for a_, b_ in self.hist if t - a_ < .45] + ([(t, s)] if good else [])
         if len(self.hist) > 4 and self.hist[-1][0] - self.hist[0][0] > .15:
